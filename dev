@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# `dev`: abre o devtator no tmux do painel, para a sessão poder ser controlada também pela página.
+here=$(dirname "$(readlink -f "$0")")
+if [ $# -gt 0 ] || [ -n "$TMUX" ] || [ ! -t 0 ] || ! command -v tmux >/dev/null; then
+    exec devtator "$@"
+fi
+# Só o que muda onde os agentes são achados. O ambiente inteiro não: ele tem senha.
+vars=(-e "PATH=$PATH")
+[ -n "$CLAUDE_CONFIG_DIR" ] && vars+=(-e "CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR")
+# O escopo próprio do systemd mantém a sessão viva quando a janela (ou o VS Code) fecha.
+scope=()
+systemctl --user show-environment >/dev/null 2>&1 && scope=(systemd-run --user --scope --collect --quiet)
+exec "${scope[@]}" tmux -L painel -u -f "$here/tmux.conf" new-session -s "dev-$$" -c "$PWD" "${vars[@]}" devtator

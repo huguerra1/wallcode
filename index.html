@@ -1,0 +1,1776 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wallcode</title>
+<link rel="stylesheet" href="/static/xterm.css">
+<style>
+/* Visual sóbrio de IDE: cinzas neutros, cor só para estado e para o ponto de cada agente. */
+:root { color-scheme:light; --bg:#f5f5f5; --card-solid:#fff; --card:var(--card-solid); --ink:#1f1f1f; --muted:#5c5c5c; --line:#e3e3e3; --code-solid:#f3f3f3; --code:var(--code-solid); --track:#e8e8e8; --fill:#8a8a8a; --accent:#1d6fd6;
+    --green:#15803d; --green-bg:#dcfce7; --amber:#a16207; --amber-bg:#fef3c7; --red:#b91c1c; --red-bg:#fee2e2; --blue:#1d4ed8; --blue-bg:#dbeafe; --violet:#6d28d9; --violet-bg:#ede9fe;
+    --codex:oklch(54% 0.11 178); --claude:oklch(60% 0.15 42); --gemini:oklch(54% 0.17 262); --kiro:oklch(52% 0.2 296);
+    --kiro-1:oklch(44% 0.19 296); --kiro-2:oklch(58% 0.18 296); --kiro-3:oklch(70% 0.13 296); --kiro-4:oklch(81% 0.08 296);
+    /* letra 15% maior que o padrão (antes vinha do zoom no body, que roubava largura do layout) */
+    --font:system-ui,sans-serif; --fs:1;  /* fonte e tamanho escolhidos em Personalização */
+    --fs-xs:calc(13px * var(--fs)); --fs-sm:calc(14px * var(--fs)); --fs-md:calc(15px * var(--fs)); --fs-base:calc(16px * var(--fs)); --fs-lg:calc(17px * var(--fs)); --fs-xl:calc(20px * var(--fs)); }
+@media(prefers-color-scheme:dark) { :root { color-scheme:dark; --bg:#121212; --card-solid:#1a1a1a; --ink:#e6e6e6; --muted:#a0a0a0; --line:#2a2a2a; --code-solid:#151515; --track:#2c2c2c; --fill:#9a9a9a; --accent:#4f9cf0;
+    --green:#4ade80; --green-bg:#12301f; --amber:#fbbf24; --amber-bg:#34290d; --red:#f87171; --red-bg:#3a1616; --blue:#93c5fd; --blue-bg:#172447; --violet:#c4b5fd; --violet-bg:#2a1f4a;
+    --codex:oklch(76% 0.12 178); --claude:oklch(76% 0.13 42); --gemini:oklch(74% 0.13 262); --kiro:oklch(73% 0.15 296);
+    --kiro-1:oklch(82% 0.1 296); --kiro-2:oklch(70% 0.15 296); --kiro-3:oklch(56% 0.17 296); --kiro-4:oklch(42% 0.14 296); } }
+* { box-sizing:border-box; }
+html { scroll-padding-top:64px; }
+[hidden] { display:none !important; }
+body { display:flex; flex-direction:column; min-height:100dvh; margin:0; background:var(--bg); color:var(--ink); font:var(--fs-base)/1.45 var(--font); }
+.shell { flex:1; width:100%; max-width:1360px; margin:0 auto; padding:16px 20px 32px; }
+h1 { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }  /* só para leitor de tela: o título já está na janela */
+.updated { color:var(--muted); font-size:var(--fs-sm); }
+/* abas fixas no topo: ocupam uma linha e liberam a largura toda pro conteúdo */
+.topbar { position:sticky; top:0; z-index:5; display:flex; align-items:center; padding:0 20px; background:var(--bg); border-bottom:1px solid var(--line); }  /* de ponta a ponta e na mesma altura em toda aba */
+.updated { flex-shrink:0; margin-left:12px; white-space:nowrap; }
+.updated.fine { flex:0 9999 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; } .topbar .tabs { flex:1 1 auto; min-width:0; }  /* faltou espaço: a hora encolhe antes das abas */
+.tabs { flex:1; min-width:0; display:flex; gap:2px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+.tabs a { flex-shrink:0; display:flex; align-items:center; gap:7px; padding:10px 12px 9px; color:var(--muted); text-decoration:none; font-size:var(--fs-md); white-space:nowrap; border-bottom:2px solid transparent; margin-bottom:-1px; }
+.tabs a:hover { color:var(--ink); }
+.tabs a[aria-current="page"] { color:var(--ink); font-weight:600; border-bottom-color:var(--ink); }
+.tabs svg { width:16px; height:16px; flex-shrink:0; stroke:currentColor; fill:none; stroke-width:1.6; }
+main { display:grid; gap:16px; }
+main > section { min-width:0; }  /* sem isso o terminal aberto cresce com a janela e não encolhe */
+.overview { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 20px; padding:12px 16px; background:var(--card); border:1px solid var(--line); border-radius:8px; color:var(--muted); font-size:var(--fs-sm); }
+.overview span { display:flex; align-items:baseline; gap:6px; }
+.overview strong { font-size:var(--fs-xl); color:var(--ink); font-variant-numeric:tabular-nums; }
+.overview .n-working strong { color:var(--green); } .overview .n-waiting strong { color:var(--amber); } .overview .n-stalled strong { color:var(--red); }
+.overview .n-zero strong { color:var(--muted); }
+.filters { display:flex; flex-wrap:wrap; align-items:end; gap:10px 14px; }
+.filters label { display:grid; gap:5px; font-size:var(--fs-sm); color:var(--muted); min-width:0; }
+.filters .check { display:flex; align-items:center; gap:6px; padding:8px 0; }
+button,select,input { font:inherit; }
+button,select { padding:6px 10px; font-size:var(--fs-md); color:var(--ink); border:1px solid var(--line); background:var(--card); border-radius:6px; }
+select { max-width:min(400px,100%); }
+button { cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
+button:hover:not(:disabled) { border-color:var(--muted); }
+#restore-hidden { margin-left:auto; font-size:var(--fs-sm); }
+:where(button,select,input,textarea,summary,a):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#consumption { min-width:0; }
+#consumption > h2 { font-size:var(--fs-md); font-weight:600; margin:0 0 2px; color:var(--muted); }
+#consumption > .note { margin:0 0 10px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; display:grid; gap:8px; min-width:0; }
+/* consumo: 2 colunas em meia tela, 4 em tela cheia, 1 no celular */
+.usage { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
+.usage .card { padding:12px 14px; gap:10px; grid-template-columns:minmax(0,1fr) auto; align-content:start; }
+.usage .card > * { grid-column:1 / -1; }
+.usage .card > h2 { grid-column:1; }
+.usage .card > h2 + p:is(.note,.stale) { grid-column:2; align-self:center; text-align:right; }
+.usage h2 { font-size:var(--fs-lg); margin:0; display:flex; align-items:center; gap:8px; }
+.agent-codex { --agent:var(--codex); } .agent-claude { --agent:var(--claude); } .agent-gemini { --agent:var(--gemini); } .agent-kiro { --agent:var(--kiro); }
+.dot { width:9px; height:9px; border-radius:50%; background:var(--agent, var(--muted)); flex-shrink:0; }
+.meters { display:grid; gap:10px; }
+.meter { display:grid; gap:4px; font-size:var(--fs-sm); min-width:0; }
+.meter-head { display:flex; justify-content:space-between; gap:8px; }
+.meter-head span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.meter-head b { font-variant-numeric:tabular-nums; }
+.meter-bar { height:8px; border-radius:999px; background:var(--track); overflow:hidden; }
+.meter-bar > span { display:block; height:100%; width:calc(var(--p) * 1%); border-radius:999px; background:var(--fill); }
+.meter .when { color:var(--muted); font-size:var(--fs-xs); }
+.meter.warn .meter-bar > span { background:var(--amber); } .meter.full .meter-bar > span { background:var(--red); }
+.meter.warn b { color:var(--amber); } .meter.full b { color:var(--red); }
+.meter.old .meter-bar > span { opacity:.45; } .meter.old b { color:var(--muted); }
+/* parte de um todo: barra dividida com a legenda embaixo */
+.split { display:grid; gap:8px; min-width:0; }
+.split-bar { display:flex; gap:2px; height:8px; border-radius:999px; overflow:hidden; }
+.split-bar > span { min-width:2px; }
+.legend { list-style:none; margin:0; padding:0; display:grid; gap:3px; font-size:var(--fs-sm); min-width:0; }
+.legend li { display:flex; align-items:center; gap:7px; min-width:0; }
+.legend span:nth-child(2) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.legend span:last-child { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); }
+.swatch { width:10px; height:10px; border-radius:3px; flex-shrink:0; }
+.stat { display:flex; justify-content:space-between; gap:8px; font-size:var(--fs-sm); padding:5px 0; border-bottom:1px solid var(--line); }
+.stat strong { font-variant-numeric:tabular-nums; }
+.list { display:grid; gap:10px; min-width:0; }
+.section { color:var(--muted); font-size:var(--fs-md); font-weight:600; margin:4px 0 0; scroll-margin-top:64px; }
+.section:not(:first-child) { margin-top:18px; }
+.top { display:flex; gap:6px 12px; align-items:center; flex-wrap:wrap; }
+.kind { font-weight:600; font-size:var(--fs-base); display:flex; align-items:center; gap:7px; color:var(--ink); }
+/* estado: texto colorido com um ponto, sem pílula preenchida */
+.badge { margin-left:auto; display:inline-flex; align-items:center; gap:6px; font-size:var(--fs-sm); font-weight:600; color:var(--muted); white-space:nowrap; }
+.badge::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor; flex-shrink:0; }
+.overview .badge { margin-left:0; color:var(--ink); font-weight:500; }
+.overview .badge.recommended::before { background:var(--green); }
+.trabalhando .badge { color:var(--green); } .parado .badge { color:var(--amber); } .interrompido .badge { color:var(--red); } .terminou .badge { color:var(--blue); }
+.task-title { font-size:var(--fs-lg); font-weight:600; margin:0; overflow-wrap:anywhere; }
+.reason { color:var(--muted); font-size:var(--fs-md); margin:0; }
+.meta { color:var(--muted); font-size:var(--fs-sm); display:flex; gap:4px 16px; flex-wrap:wrap; font-variant-numeric:tabular-nums; }
+.note { color:var(--muted); font-size:var(--fs-sm); } p.note { margin:0; }
+details { min-width:0; } summary { cursor:pointer; color:var(--muted); font-size:var(--fs-sm); width:fit-content; padding:3px 0; }
+details[open] > summary { color:var(--ink); margin-bottom:6px; }
+details p { overflow-wrap:anywhere; }
+details ul { margin:0; padding-left:18px; font:var(--fs-sm)/1.6 ui-monospace,monospace; overflow-wrap:anywhere; }
+pre { background:var(--code); border:1px solid var(--line); border-radius:6px; padding:10px 12px; font:var(--fs-sm)/1.5 ui-monospace,monospace; overflow-wrap:anywhere; white-space:pre-wrap; margin:0; max-height:360px; overflow:auto; }
+.actions { display:flex; justify-content:flex-end; }
+.actions { gap:14px; align-items:center; } .open-terminal-note { margin-right:auto; }
+.actions .open-terminal { margin-right:auto; color:var(--ink); font-size:var(--fs-sm); font-weight:600; text-decoration:underline; text-underline-offset:3px; }
+.terminal-form { display:flex; flex-wrap:wrap; align-items:end; gap:10px 14px; }
+.terminal-form h2 { flex-basis:100%; margin:0; font-size:var(--fs-lg); }
+.terminal-form label { display:grid; gap:5px; font-size:var(--fs-sm); color:var(--muted); }
+.terminal-form .folder { flex:1 1 320px; }
+.terminal-form input:not([type=checkbox]) { width:100%; padding:6px 10px; font-size:var(--fs-md); color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
+.terminal-form .check { display:flex; align-items:center; gap:6px; padding:8px 0; }
+.terminal-form .primary { color:var(--bg); background:var(--ink); border-color:var(--ink); font-weight:600; }
+#terminal-error { margin:10px 0 0; } #terminal-error:empty { display:none; }
+#terminal-list { display:grid; gap:10px; margin-top:16px; }
+.enter { padding:6px 10px; font-size:var(--fs-md); font-weight:600; color:var(--bg); background:var(--ink); border:1px solid var(--ink); border-radius:6px; text-decoration:none; }
+.terminal-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-bottom:8px; font-size:var(--fs-md); }
+.terminal-bar a { color:var(--ink); text-underline-offset:3px; }
+/* um terminal por aba: encolhem até 16ch e depois rolam para o lado */
+.term-tabs { flex:1 1 240px; min-width:0; display:flex; gap:4px; overflow-x:auto; scrollbar-width:thin; }
+.terminal-bar .term-tabs a { flex:0 1 28ch; min-width:16ch; width:max-content; display:flex; align-items:center; gap:7px; padding:5px 10px; color:var(--muted); background:var(--card); border:1px solid var(--line); border-radius:6px; text-decoration:none; }
+.terminal-bar .term-tabs a:hover { color:var(--ink); border-color:var(--muted); }
+.terminal-bar .term-tabs a[aria-current=page] { color:var(--ink); font-weight:600; border-color:var(--accent); }
+.term-tabs a:focus-visible { outline-offset:-2px; }
+.term-tabs .label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .term-tabs .dot { flex-shrink:0; }
+.terminal-bar .buttons { margin-left:auto; display:flex; gap:8px; }
+#terminal-screen { box-sizing:content-box; flex:1; min-height:200px; padding:6px; background:#121212; border:1px solid var(--line); border-radius:8px; overflow:hidden; }  /* content-box: o FitAddon não desconta margem e borda, e a última linha saía cortada */
+/* navegador: a imagem vem do Chrome sem janela do painel; lista e aviso são desenhados aqui */
+.web-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; font-size:var(--fs-sm); }
+.web-bar button, .web-bar select, .web-bar input, .web-bar a { height:32px; padding:4px 9px; font-size:var(--fs-sm); }
+.web-bar form { flex:1 1 150px; display:flex; } .web-bar input { width:100%; min-width:0; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
+.web-bar .icon { width:32px; padding:0; font-size:var(--fs-lg); line-height:1; } .web-bar a { display:grid; place-items:center; color:var(--ink); text-decoration:none; background:var(--card); border:1px solid var(--line); border-radius:6px; }
+.web-bar select { max-width:170px; }
+.web-note { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:0 0 8px; padding:7px 12px; font-size:var(--fs-sm); border:1px solid var(--line); border-left:3px solid var(--amber); border-radius:6px; background:var(--card); overflow-wrap:anywhere; }
+.web-note input { flex:1 1 160px; padding:4px 8px; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+#web-agent { color:var(--blue); font-weight:600; }
+#web-screen { position:relative; flex:1; min-height:200px; overflow:hidden; background:#fff; border:1px solid var(--line); border-radius:6px; }
+#web-screen canvas { display:block; } #web-screen:has(textarea:focus) { border-color:var(--accent); }
+#web-keys { position:absolute; left:0; top:0; width:1px; height:1px; padding:0; border:0; opacity:0; resize:none; pointer-events:none; }
+#web-options { position:absolute; z-index:3; display:grid; min-width:140px; max-width:90%; max-height:280px; overflow:auto; padding:4px; background:var(--card-solid); border:1px solid var(--line); border-radius:6px; box-shadow:0 8px 24px #0004; }
+#web-options button { padding:4px 10px; text-align:left; border-color:transparent; border-radius:4px; } #web-options button[aria-selected=true] { background:var(--code); font-weight:600; }
+#web-empty { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:10px; padding:20px; text-align:center; color:var(--muted); background:var(--card-solid); }
+:is(.in-web, .in-terminal, .split-on) { height:100dvh; }
+.in-web .shell { display:flex; flex-direction:column; min-height:0; max-width:none; padding-block:8px; }
+.in-web main { flex:1; min-height:0; display:flex; } .in-web #web { flex:1; min-height:0; display:flex; flex-direction:column; }
+.step-fields button, .terminal-bar .beside { padding:2px 8px; font-size:var(--fs-sm); }
+/* divisões, como no VS Code: cada uma é o próprio painel num iframe, posicionado por cálculo */
+.split-menu { position:relative; flex-shrink:0; align-self:center; margin-left:8px; font-size:var(--fs-md); }
+.split-menu summary { list-style:none; padding:5px 10px; color:var(--muted); cursor:pointer; border:1px solid var(--line); border-radius:6px; background:var(--card); }
+.split-menu summary::-webkit-details-marker { display:none; } .split-menu summary:hover { color:var(--ink); }
+.split-menu > div { position:absolute; right:0; top:calc(100% + 6px); z-index:20; display:grid; gap:2px; width:max-content; max-width:80vw; padding:6px; background:var(--card-solid); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0004; }
+.split-menu button { text-align:left; border-color:transparent; } .split-menu p { margin:4px 10px 6px; max-width:270px; }
+#panes { position:relative; flex:1; min-height:0; overflow:hidden; }
+.split-on .shell { display:flex; flex-direction:column; min-height:0; max-width:none; padding:0; }
+.split-on main { display:none; }
+.in-pane .topbar { display:none; } .in-pane .shell { max-width:none; padding:12px; }
+.pane { position:absolute; display:flex; flex-direction:column; border:1px solid var(--line); background:var(--bg); }
+.pane.active { border-color:var(--accent); z-index:1; } .pane.off { visibility:hidden; }
+.pane iframe { flex:1; width:100%; min-height:0; border:0; }
+.pane-head { display:flex; align-items:center; gap:2px; padding:2px 4px 2px 12px; font-size:var(--fs-sm); color:var(--muted); background:var(--card); border-bottom:1px solid var(--line); cursor:grab; user-select:none; }
+.pane.active .pane-head { color:var(--ink); } .pane-head strong { flex:1; min-width:0; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pane-head button { display:grid; place-items:center; width:26px; height:26px; padding:0; color:inherit; background:none; border-color:transparent; }
+.pane-head svg { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.6; pointer-events:none; }
+.pane-bar { position:absolute; z-index:2; touch-action:none; } .pane-bar:hover, .pane-bar:focus-visible, .pane-bar.moving { background:var(--accent); }
+.pane-bar.row { cursor:col-resize; } .pane-bar.col { cursor:row-resize; }
+.moving-bar iframe { pointer-events:none; }
+#drop { position:fixed; z-index:30; } #drop > div { position:absolute; background:color-mix(in srgb, var(--accent) 28%, transparent); border:2px solid var(--accent); border-radius:6px; pointer-events:none; }
+/* papel de parede: só a página de cima desenha; as divisões ficam transparentes. --panel é o quanto o painel cobre o fundo */
+#wallpaper { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
+#wallpaper > * { display:block; width:100%; height:100%; object-fit:cover; }
+#wallpaper::after { content:""; position:absolute; inset:0; background:var(--bg); opacity:var(--soft); }
+.has-wallpaper { --card:color-mix(in srgb, var(--card-solid) var(--panel), transparent); --code:color-mix(in srgb, var(--code-solid) var(--panel), transparent); --cover:color-mix(in srgb, var(--bg) var(--panel), transparent); }
+.has-wallpaper .shell { background:var(--cover); } .has-wallpaper .pane { background:var(--cover); }
+.has-wallpaper .topbar { background:color-mix(in srgb, var(--bg) max(var(--panel), 92%), transparent); }
+.has-wallpaper.in-pane { background:transparent; } .has-wallpaper.in-pane .shell, .has-wallpaper.split-on .shell { background:none; }
+/* Vidro (Personalização): translúcido, com brilho na borda. Sem desfoque: `backdrop-filter` pesa com fundo animado e não enxerga o
+   papel de parede de dentro de uma divisão. O .shell perde a cobertura, então texto fora de cartão ganha a sua placa. */
+.glass { --shine:rgb(255 255 255 / .9); --edge:rgb(0 0 0 / .08); --drop:rgb(0 0 0 / .14); --muted:color-mix(in srgb, var(--ink) 80%, var(--bg)); --green:#166534; --amber:#854d0e; --red:#991b1b; --blue:#1e40af; }  /* cores mais fortes: o fundo aparece atrás do texto */
+@media(prefers-color-scheme:dark) { .glass { --shine:rgb(255 255 255 / .34); --edge:rgb(255 255 255 / .1); --drop:rgb(0 0 0 / .38); --green:#86efac; --amber:#fcd34d; --red:#fca5a5; --blue:#bfdbfe; } }
+.glass.has-wallpaper { --line:color-mix(in srgb, var(--ink) 16%, transparent); --card:color-mix(in srgb, var(--card-solid) calc(var(--panel) - 10%), transparent); }
+.glass.has-wallpaper :is(.shell, .pane) { background:none; }
+.glass :is(.card, .overview, .topbar, .plan-list a, .plan-banner, .pane, .empty) { border-color:var(--edge); box-shadow:inset 1px 1px 0 var(--shine), inset -1px -1px 0 var(--edge), 0 8px 24px var(--drop); }
+.glass :is(.card, .overview, .plan-list a, .plan-banner, .empty) { border-radius:20px; }
+.glass .card { padding:16px 20px; } .glass .usage .card { padding:14px 18px; }
+.glass .topbar { top:8px; margin:8px 12px 0; padding:0 8px 0 10px; border:1px solid var(--edge); border-radius:22px; }
+.glass.split-on .topbar { margin-bottom:8px; } .glass .tabs { gap:4px; padding-block:5px; } .glass .tabs a { margin:0; padding:6px 12px; border:0; border-radius:999px; }
+.glass .tabs a[aria-current="page"] { background:color-mix(in srgb, var(--ink) 13%, transparent); box-shadow:inset 1px 1px 0 var(--shine), inset -1px -1px 0 var(--edge); }
+.glass :is(button, select, .enter, .split-menu summary, .term-tabs a):not(.wall *, .actions *, .pane-head *, #web-options *, .step-shot *) { border-radius:999px; }
+.glass :is(.plan-buttons button, .wall-row button, .terminal-bar button, .web-bar button, .split-menu summary, .term-tabs a, .terminal-form button):not(.primary) { box-shadow:inset 1px 1px 0 var(--shine), 0 2px 6px var(--drop); }
+.glass .terminal-bar .term-tabs { padding:2px 2px 4px; } .glass .terminal-bar .term-tabs a { border-radius:999px; padding-inline:14px; }
+.glass :is(.plan-text, pre, textarea, .step-reply) { border-radius:14px; } .glass .wall .pick { border-radius:12px; }
+.glass.has-wallpaper :is(.section, #consumption > h2, #consumption > .note, .plan-back, .terminal-bar > a, .terminal-bar > .note:not(:empty)) { width:fit-content; padding:4px 12px; border-radius:999px; background:var(--card); }
+.glass.has-wallpaper :is(.filters, .step-log, .step-reply, .empty, .plan-gone, #terminal-error:not(:empty)) { background:var(--card); } .glass.has-wallpaper :is(.filters, .step-log, #terminal-error:not(:empty)) { padding:10px 16px; border-radius:20px; }
+.glass .split-menu > div { border-radius:16px; } .glass .pane { border-radius:16px; overflow:hidden; } .glass .pane.active { border-color:var(--accent); }
+.glass :is(#terminal-screen, #web-screen) { border-radius:14px; }
+#wall, #text { gap:14px; } :is(#wall, #text) :is(h2, p) { margin:0; } :is(#wall, #text) h2 { font-size:var(--fs-lg); }
+#text .wall-sliders { align-items:start; } #text label { gap:6px 8px; } #text select, #text input[type=color] { grid-column:1 / -1; width:100%; max-width:none; height:calc(20px + 1em); } #text input[type=color] { padding:3px; background:var(--card); border:1px solid var(--line); border-radius:6px; cursor:pointer; }
+#wall-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; } #wall-gallery:empty { display:none; }
+.wall { position:relative; aspect-ratio:16/9; } .wall > button { padding:0; }
+.wall .pick { display:block; width:100%; height:100%; overflow:hidden; border-color:var(--line); } .wall .pick[aria-pressed=true] { outline:2px solid var(--accent); outline-offset:1px; }
+.wall img { display:block; width:100%; height:100%; object-fit:cover; }
+.wall .end { position:absolute; top:3px; right:3px; min-width:22px; height:22px; padding:0 6px; font-size:var(--fs-xs); line-height:1; background:var(--card-solid); border-color:var(--line); }
+.wall-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; font-size:var(--fs-sm); }
+.wall-sliders { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px 28px; }
+.wall-sliders label { display:grid; grid-template-columns:1fr auto; gap:2px 8px; font-size:var(--fs-sm); color:var(--muted); } .wall-sliders input { grid-column:1 / -1; width:100%; accent-color:var(--accent); }
+.split-menu summary { display:flex; align-items:center; gap:6px; } .split-menu summary svg { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.6; }
+/* terminal aberto: a tela toda é dele */
+.in-terminal .shell { display:flex; flex-direction:column; min-height:0; max-width:none; padding-block:8px; }
+.in-terminal main { flex:1; min-height:0; display:flex; } .in-terminal main > [data-tab=terminal], .in-terminal #terminal-view { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
+
+.actions button { font-size:var(--fs-xs); padding:2px 0; color:var(--muted); background:transparent; border:0; text-decoration:underline; text-underline-offset:3px; }
+.stale { margin:0; color:var(--amber); font-size:var(--fs-sm); }
+table { width:100%; border-collapse:collapse; font-size:var(--fs-xs); font-variant-numeric:tabular-nums; }
+th,td { text-align:right; padding:4px 2px; }
+th:first-child,td:first-child { text-align:left; max-width:100px; overflow-wrap:anywhere; }
+th { font-weight:500; color:var(--muted); }
+.empty { padding:22px; border:1px dashed var(--line); border-radius:8px; text-align:center; color:var(--muted); font-size:var(--fs-md); }
+#memory h2 { font-size:var(--fs-lg); margin:0; }
+.memory { list-style:none; margin:0; padding:0; display:grid; gap:8px; font-size:var(--fs-md); overflow-wrap:anywhere; }
+.chip { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:0 8px; font-size:var(--fs-xs); font-weight:600; margin-right:6px; }
+.chip-session { color:var(--blue); } .chip-profile { color:var(--green); } .chip-note { color:var(--violet); } .chip-review { color:var(--amber); }
+.memory .note { display:block; margin-top:2px; }
+.error { color:var(--red); }
+.plans { display:grid; gap:12px; }
+.nav-count { min-width:20px; padding:0 6px; border-radius:999px; font-size:var(--fs-xs); font-weight:600; text-align:center; color:var(--amber); background:var(--amber-bg); }
+#plans-banner:empty { display:none; }
+.plan-banner { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:10px 16px; border:1px solid var(--line); border-left:3px solid var(--amber); border-radius:8px; background:var(--card); font-size:var(--fs-md); }
+.plan-banner strong { color:var(--amber); }
+.plan-banner a, .plan-back { color:var(--ink); font-size:var(--fs-md); text-decoration:underline; text-underline-offset:3px; }
+.plan-banner a { margin-left:auto; }
+.plan-back { width:fit-content; }
+.plan-list { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.plan-list a { display:grid; gap:3px; padding:12px 16px; color:var(--ink); text-decoration:none; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+.plan-list a:hover, .plan-list a:focus-visible { border-color:var(--muted); }
+.plan-list .plan-name { font-weight:600; font-size:var(--fs-base); overflow-wrap:anywhere; }
+.plan-gone { margin:0; padding:10px 14px; border-left:3px solid var(--amber); border-radius:6px; background:var(--card); font-size:var(--fs-md); }
+.plan-card .badge { color:var(--amber); }
+.plan-text { background:var(--code); border:1px solid var(--line); border-radius:6px; padding:10px 14px; font-size:var(--fs-md); line-height:1.55; max-height:60vh; overflow:auto; overflow-wrap:anywhere; }
+.plan-text h3, .plan-text h4, .plan-text h5 { margin:14px 0 6px; font-size:var(--fs-base); } .plan-text h3:first-child, .plan-text h4:first-child { margin-top:0; }
+.plan-text p { margin:6px 0; } .plan-text ul, .plan-text ol { margin:6px 0; padding-left:22px; font:inherit; }
+.plan-text code { font:var(--fs-sm) ui-monospace,monospace; background:var(--card); border-radius:4px; padding:0 4px; }
+.plan-text blockquote { margin:0; padding:2px 12px; border-left:3px solid var(--line); color:var(--muted); } .plan-text hr { border:0; border-top:1px solid var(--line); margin:12px 0; }
+.plan-text pre { background:var(--card); margin:6px 0; } .plan-text table { font-size:var(--fs-sm); margin:6px 0; } .plan-text td, .plan-text th { text-align:left; border-bottom:1px solid var(--line); padding:4px 6px; }
+.plan-card textarea { width:100%; min-height:72px; padding:8px 10px; font:var(--fs-md)/1.5 var(--font); color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; resize:vertical; }
+.plan-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.plan-buttons .primary { color:var(--bg); background:var(--ink); border-color:var(--ink); font-weight:600; }
+.plan-buttons .primary:hover:not(:disabled) { border-color:var(--ink); opacity:.88; }
+.plan-buttons .later { margin-left:auto; color:var(--muted); }
+.steps { display:grid; gap:12px; }
+.step-card { gap:12px; }
+.step-card .badge { color:var(--amber); }
+.step-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+.step-count { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:var(--fs-sm); color:var(--muted); font-variant-numeric:tabular-nums; }
+.step-count .meter-bar { width:96px; }
+.step-title { margin:0; font-size:var(--fs-lg); overflow-wrap:anywhere; }
+.step-fields { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:6px 14px; margin:0; font-size:var(--fs-md); }
+.step-fields dt { color:var(--muted); } .step-fields dd { margin:0; overflow-wrap:anywhere; }
+.step-fields a { color:var(--ink); text-decoration:underline; text-underline-offset:3px; }
+.step-raw { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--fs-md); }
+.step-card textarea { width:100%; min-height:72px; padding:8px 10px; font:var(--fs-md)/1.5 var(--font); color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; resize:vertical; }
+.step-fail { display:grid; gap:8px; }
+.step-fail[hidden] { display:none; }
+.step-shots { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.step-shot { position:relative; display:block; }
+.step-shot img { display:block; height:84px; max-width:160px; object-fit:cover; border:1px solid var(--line); border-radius:6px; }
+.step-shot button { position:absolute; top:4px; right:4px; min-height:0; padding:0 7px; line-height:22px; }
+.step-error { margin:0; color:var(--red); font-size:var(--fs-md); }
+.step-reply { display:grid; gap:6px; padding:10px 12px; border:1px solid var(--line); border-radius:6px; font-size:var(--fs-md); }
+.step-reply .plan-text { max-height:360px; overflow:auto; }
+.step-reply p { margin:0; overflow-wrap:anywhere; } .step-reply > button { justify-self:start; }
+.step-log { list-style:none; margin:0; padding:0; display:grid; gap:4px; font-size:var(--fs-md); }
+.step-log li { display:grid; grid-template-columns:2.2em minmax(0,1fr) auto; gap:8px; align-items:baseline; overflow-wrap:anywhere; }
+.step-log .n { color:var(--muted); font-variant-numeric:tabular-nums; }
+.step-log .r { font-size:var(--fs-sm); font-weight:600; }
+.step-log .r::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px; background:currentColor; vertical-align:1px; }
+.step-log .ok { color:var(--green); } .step-log .skip { color:var(--muted); } .step-log .fail { color:var(--red); }
+.step-log .c { grid-column:2 / -1; color:var(--muted); font-size:var(--fs-sm); }
+.plan-status { font-size:var(--fs-sm); font-weight:600; } .plan-status.aguardando { color:var(--amber); } .plan-status.aprovado { color:var(--green); } .plan-status.recusado { color:var(--red); }
+@media(min-width:1240px) { .usage { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media(max-width:600px) { .usage { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:1280px) { .updated.fine { display:none; } }  /* sem espaço, só o aviso de erro aparece */
+@media(max-width:560px) { .updated { position:fixed; right:12px; bottom:12px; padding:4px 10px; background:var(--card-solid); border:1px solid var(--line); border-radius:6px; } .shell { padding-inline:12px; } .tabs svg { display:none; } .tabs a { padding-inline:9px; } .topbar { padding-inline:12px; } .split-menu { margin-left:4px; } .split-menu summary span { display:none; } .split-menu summary { padding:7px; } .filters label { flex:1 1 140px; } .filters select { width:100%; } .filters .check { flex-basis:100%; } #restore-hidden { margin-left:0; } .overview { gap:6px 14px; } .badge { white-space:normal; } }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+</style>
+</head>
+<body>
+<div id="wallpaper" hidden></div>
+<header class="topbar"><h1>Wallcode</h1><nav class="tabs" aria-label="Navegação do painel"><a href="#visao-geral"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Visão geral</a><a href="#planos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5H5v15h14V5h-2M8 12l2.5 2.5L16 9"/></svg>Aprovações<span class="nav-count" data-plans-count hidden></span></a><a href="#testes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 14h8"/></svg>Testes<span class="nav-count" data-steps-count hidden></span></a><a href="#terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>Terminal</a><a href="#navegador"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Navegador</a><a href="#sessoes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4m-5-11 3 3 6-6"/></svg>Sessões</a><a href="#historico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7m2-4v5l3 2"/></svg>Histórico</a><a href="#memoria"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4"/></svg>Memória</a><a href="#personalizacao"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 17l5-5 4 4 4-5 5 6"/></svg>Personalização</a></nav><span class="updated" id="updated" aria-live="polite">carregando…</span><details class="split-menu" id="split-menu"><summary aria-label="Dividir"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg><span>Dividir</span></summary><div>
+    <button type="button" data-layout="testes navegador">Testes + Navegador</button><button type="button" data-layout="terminal navegador">Terminal + Navegador</button><button type="button" data-layout="terminal planos">Terminal + Aprovações</button><button type="button" data-layout="">Uma página só</button>
+    <p class="note">Ou arraste uma aba para a borda onde ela deve abrir.</p></div></details></header>
+<div class="shell">
+<main>
+    <section id="plans-banner" data-tab="visao-geral" aria-live="polite"></section>
+    <section id="overview" class="overview" data-tab="visao-geral" aria-label="Resumo das sessões e recomendação de CLI"></section>
+    <section class="filters" data-tab="sessoes historico" aria-label="Filtros">
+        <label>Projeto<select id="project-filter"><option value="">Todos os projetos</option></select></label>
+        <label>Agente<select id="kind-filter"><option value="">Todos os agentes</option><option>Codex</option><option>Claude</option><option>Gemini</option><option>Kiro</option></select></label>
+        <label class="check"><input type="checkbox" id="empty-filter"> Ocultar sessões sem tarefa</label>
+        <button id="restore-hidden" type="button">Restaurar cartões ocultos</button>
+    </section>
+    <section id="consumption" data-tab="visao-geral" aria-label="Consumo dos modelos"></section>
+    <section id="memory" class="card" data-tab="memoria" aria-label="O que os agentes guardaram na memória"></section>
+    <section id="list" class="list" data-tab="sessoes" aria-label="Sessões abertas"></section>
+    <section data-tab="terminal" aria-label="Terminais">
+        <div id="terminal-home">
+            <form id="terminal-form" class="card terminal-form">
+                <h2>Abrir terminal</h2>
+                <label class="folder">Pasta<input id="terminal-dir" list="terminal-dirs" placeholder="Digite parte do nome do projeto ou um caminho" autocomplete="off" spellcheck="false" required></label>
+                <datalist id="terminal-dirs"></datalist>
+                <label>Agente<select id="terminal-agent"><option value="claude">Claude</option><option value="codex">Codex</option><option value="gemini">Gemini</option><option value="kiro">Kiro</option><option value="shell">Só o shell</option></select></label>
+                <label class="check"><input type="checkbox" id="terminal-free"> Sem pedir permissão</label>
+                <button id="terminal-submit" class="primary">Abrir</button>
+            </form>
+            <p id="terminal-error" class="error" role="alert"></p>
+            <div id="terminal-list"></div>
+        </div>
+        <div id="terminal-view" hidden><div id="terminal-bar" class="terminal-bar"></div><div id="terminal-screen"></div></div>
+    </section>
+    <section id="web" data-tab="navegador" aria-label="Navegador">
+        <div class="web-bar">
+            <select id="web-name" aria-label="De quem é o navegador" title="Cada terminal tem o seu navegador; o Geral não é de nenhum"></select>
+            <button type="button" class="icon" data-web="back" title="Voltar" aria-label="Voltar">←</button><button type="button" class="icon" data-web="forward" title="Avançar" aria-label="Avançar">→</button><button type="button" class="icon" id="web-reload" data-web="reload" title="Recarregar" aria-label="Recarregar">⟳</button>
+            <form id="web-form"><input id="web-url" placeholder="Endereço (ex.: localhost:4200)" aria-label="Endereço" autocomplete="off" spellcheck="false"></form>
+            <span id="web-agent" role="status" hidden>agente usando</span>
+            <button type="button" id="web-print" data-web="print">Print</button>
+            <a id="web-outside" class="icon" target="_blank" rel="noopener" title="Abrir no Chrome" aria-label="Abrir no Chrome" hidden>↗</a>
+            <button type="button" class="icon" data-web="close" title="Fechar navegador" aria-label="Fechar navegador">×</button>
+        </div>
+        <div id="web-notes"></div>
+        <div id="web-screen"><canvas></canvas><textarea id="web-keys" aria-label="Teclado da página aberta" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><div id="web-options" role="listbox" hidden></div><div id="web-empty" hidden></div></div>
+    </section>
+    <section id="plans" class="plans" data-tab="planos" aria-label="Planos e documentos esperando aprovação"></section>
+    <section id="steps" class="steps" data-tab="testes" aria-label="Testes guiados: passo atual"></section>
+    <section id="wall" class="card" data-tab="personalizacao" aria-label="Personalização">
+        <h2>Papel de parede</h2>
+        <p class="note">PNG, JPEG, WebP, GIF, MP4 ou WebM, até 60 MB. O terminal e a página aberta no Navegador continuam sem fundo.</p>
+        <div class="wall-row"><button type="button" id="wall-send">Enviar</button><button type="button" data-wall="">Sem fundo</button><span id="wall-note" role="status"></span></div><input type="file" id="wall-file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" hidden>
+        <div id="wall-gallery"></div>
+        <div class="wall-row"><label class="check"><input type="checkbox" id="wall-glass"> Vidro</label><span class="note">Cartões translúcidos, com brilho na borda. Aparece melhor com um papel de parede.</span></div>
+        <div class="wall-sliders"><label>Suavizar fundo<output id="wall-soft-out"></output><input type="range" id="wall-soft" min="0" max="90" step="5"></label>
+        <label>Transparência do painel<output id="wall-clear-out"></output><input type="range" id="wall-clear" min="0" max="60" step="5"></label></div>
+    </section>
+    <section id="text" class="card" data-tab="personalizacao" aria-label="Textos">
+        <h2>Textos</h2>
+        <div class="wall-sliders"><label>Fonte<select id="text-font"><option value="">Padrão do sistema</option></select></label>
+        <label>Cor<output id="text-theme"></output><input type="color" id="text-color"></label>
+        <label>Tamanho<output id="text-size-out"></output><input type="range" id="text-size" min="80" max="150" step="5"></label></div>
+        <p id="text-warning" class="stale" role="status"></p>
+        <div class="wall-row"><button type="button" id="text-reset">Voltar ao padrão</button><span class="note">O terminal e os trechos de código têm fonte própria e não mudam de fonte.</span></div>
+    </section>
+    <section id="history-list" class="list" data-tab="historico" aria-label="Histórico de tarefas"></section>
+</main>
+<div id="panes" hidden></div>
+</div>
+<div id="drop" hidden><div></div></div>
+<script src="/static/xterm.js"></script>
+<script src="/static/addon-fit.js"></script>
+<script>
+const LABEL = {working: 'trabalhando', waiting: 'aguardando você', stalled: 'sem atividade recente', unknown: 'sem tarefa identificada', completed: 'concluído', interrupted: 'interrompido'};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const dur = value => { const s = Math.max(0, Math.round(value || 0)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} dias`; };
+const at = ts => ts ? new Date(ts * 1000).toLocaleString('pt-BR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : 'horário não registrado';
+const tok = n => n >= 1e6 ? `${(n/1e6).toFixed(1)} M` : n >= 1000 ? `${Math.round(n/1000)} k` : `${n}`;
+function load(name, fallback) { try { return JSON.parse(localStorage.getItem('painel:' + name)) ?? fallback; } catch { return fallback; } }
+function save(name, value) { try { localStorage.setItem('painel:' + name, JSON.stringify(value)); } catch {} }
+const open = new Set(load('details', []));
+const hidden = new Set(load('hidden', []));
+let filters = load('filters', {project:'', kind:'', empty:false});
+let latest = null;
+let historyLimit = 20;
+function details(key, title, body) { return `<details data-key="${esc(key)}" ${open.has(key) ? 'open' : ''}><summary data-focus="${esc(key)}">${esc(title)}</summary>${body}</details>`; }
+function activity(a) { return a.activity || ({trabalhando:'working',parado:'unknown',terminou:'completed',interrompido:'interrupted'})[a.status]; }
+// Parte de um todo: barra dividida (no lugar da pizza), na ordem da legenda.
+function pie(parts, colors, label) {
+    const total = parts.reduce((s, p) => s + p.value, 0);
+    if (!total) return '<p class="note">Sem uso registrado no período.</p>';
+    const pct = v => { const n = v / total * 100; return n > 0 && n < 1 ? '<1%' : `${Math.round(n)}%`; };
+    const blocks = parts.map((p, i) => `<span style="flex:${p.value} 1 0;background:${colors[i % colors.length]}" title="${esc(p.label)}: ${pct(p.value)}"></span>`).join('');
+    const items = parts.map((p, i) => `<li><span class="swatch" style="background:${colors[i % colors.length]}"></span><span title="${esc(p.label)}">${esc(p.label)}</span><span>${pct(p.value)}</span></li>`).join('');
+    return `<div class="split"><div class="split-bar" role="img" aria-label="${esc(label)}: ${parts.map(p => `${p.label} ${Math.round(p.value / total * 100)}%`).join(', ')}">${blocks}</div><ul class="legend">${items}</ul></div>`;
+}
+function topParts(entries, n) {
+    const sorted = entries.filter(e => e.value > 0).sort((a, b) => b.value - a.value);
+    if (sorted.length <= n) return sorted;
+    return [...sorted.slice(0, n - 1), {label: 'outros', value: sorted.slice(n - 1).reduce((s, e) => s + e.value, 0)}];
+}
+const SHADES = ['var(--kiro-1)', 'var(--kiro-2)', 'var(--kiro-3)', 'var(--kiro-4)'];
+const CLAUDE_SHADES = ['var(--claude)', 'color-mix(in oklch, var(--claude) 60%, var(--card))', 'color-mix(in oklch, var(--claude) 32%, var(--card))', 'color-mix(in oklch, var(--claude) 60%, var(--ink))'];
+const QUOTA_MAX_AGE = 900;
+function recommendationHtml(usage) {
+    const now = Date.now() / 1000;
+    function currentWindows(data) {
+        return Number.isFinite(data?.as_of) && data.as_of > 0 && now - data.as_of <= QUOTA_MAX_AGE ? data.windows || [] : [];
+    }
+    // O Codex só grava a cota quando é usado: parado, a última leitura vale até cada janela renovar.
+    // Janela que já renovou conta como livre, com a duração inteira até a próxima renovação.
+    function codexWindows(data) {
+        if (!Number.isFinite(data?.as_of) || data.as_of <= 0) return [];
+        return (data.windows || []).map(w => Number.isFinite(w.resets_at) && w.resets_at <= now && w.minutes > 0 ? {...w, used: 0, resets_at: now + w.minutes * 60} : w);
+    }
+    function availablePerDay(windows) {
+        if (!windows.length || windows.some(w => !Number.isFinite(w.used) || w.used < 0 || !Number.isFinite(w.resets_at) || w.resets_at <= now)) return null;
+        return Math.min(...windows.map(w => {
+            const daysUntilReset = (w.resets_at - now) / 86400;
+            return Math.max(0, 100 - w.used) / daysUntilReset;
+        }));
+    }
+    const geminiWindows = currentWindows(usage?.agy_quota).filter(w => w.label?.startsWith('Gemini'));
+    const candidates = [
+        {name: 'Codex', perDay: availablePerDay(codexWindows(usage?.codex))},
+        {name: 'Claude Code', perDay: availablePerDay(currentWindows(usage?.claude_limits))},
+        {name: 'Gemini (agy)', perDay: usage?.agy_logged_in === false ? null : availablePerDay(geminiWindows)},
+        {name: 'Kiro', perDay: availablePerDay(currentWindows(usage?.kiro_quota))},
+    ].filter(item => item.perDay !== null);
+    if (!candidates.length) return '<span class="badge">Sem dados recentes para recomendar uma CLI</span>';
+    const best = Math.max(...candidates.map(item => item.perDay));
+    if (!best) return '<span class="badge">Cota esgotada nas CLIs com leitura recente</span>';
+    const winners = candidates.filter(item => item.perDay === best).map(item => item.name);
+    const rate = best < 0.1 ? '&lt;0,1' : best.toLocaleString('pt-BR', {maximumFractionDigits: 1});
+    return `<span class="badge recommended" title="Menor cota livre por dia entre as janelas, considerando o tempo até cada renovação">${winners.length === 1 ? 'CLI recomendada' : 'CLIs recomendadas'} · ${winners.join(' e ')} · ${rate} p.p./dia</span>`;
+}
+function usageHtml(u) {
+    if (!u) return '<p class="note">Aguardando leitura de consumo.</p>';
+    const now = Date.now()/1000;
+    function reading(data) {
+        if (!data) return '<p class="note">Nenhuma medição disponível.</p>';
+        const age = data.as_of ? Math.max(0, now-data.as_of) : null;
+        const stale = age === null || age > QUOTA_MAX_AGE;
+        return `<p class="${stale ? 'stale' : 'note'}">${stale ? 'Leitura antiga' : 'Medido'}${age === null ? ' · horário desconhecido' : ` há ${dur(age)}`}</p><div class="meters">` + (data.windows || []).map(w => {
+            const used = Math.max(0, Math.min(100, Math.round(Number(w.used) || 0)));
+            const expired = Number(w.resets_at) < now;
+            const label = w.label || (w.minutes === 300 ? 'Janela de 5 h' : w.minutes === 10080 ? 'Semana' : `${w.minutes} min`);
+            const level = stale || expired ? 'old' : used >= 90 ? 'full' : used >= 70 ? 'warn' : '';
+            const alert = level === 'full' ? ' · no limite' : level === 'warn' ? ' · perto do limite' : '';
+            return `<div class="meter ${level}"><div class="meter-head"><span>${esc(label)}</span><b>${used}%</b></div><div class="meter-bar" role="img" aria-label="${esc(label)}: ${used}% usado"><span style="--p:${used}"></span></div><span class="when">${expired ? 'janela já renovou' : `renova ${at(w.resets_at)}`}${alert}</span></div>`;
+        }).join('') + '</div>';
+    }
+    const models = u.claude || [];
+    const claudePie = models.length ? details('usage:claude:tokens', 'Uso por modelo (7 dias)', pie(topParts(models.map(m => ({label: m.model.replace(/^claude-/, ''), value: m.d7_out})), 4), CLAUDE_SHADES, 'Respostas do Claude por modelo nos últimos 7 dias')) : '';
+    const projects = u.kiro ? topParts(Object.entries(u.kiro.projects || {}).map(([label, value]) => ({label, value})), 4) : [];
+    const kq = u.kiro_quota;
+    const num = n => Math.round(n).toLocaleString('pt-BR');
+    const kiroPlan = kq ? reading(kq) + `<p class="note">${num(kq.credits_used)} de ${num(kq.credits_limit)} créditos usados · faltam <strong>${num(kq.credits_limit - kq.credits_used)}</strong>${kq.plan ? ` · ${esc(kq.plan)}` : ''}</p>` : reading(null);
+    const kiro = kiroPlan + (u.kiro ? `<div class="stat"><span>Últimas 5 h</span><strong>${u.kiro.h5.toFixed(0)} créditos</strong></div><div class="stat"><span>Últimos 7 dias</span><strong>${u.kiro.d7.toFixed(0)} créditos</strong></div>${pie(projects, SHADES, 'Créditos do Kiro por projeto nos últimos 7 dias')}<p class="note">Gasto por projeto nos últimos 7 dias.</p>` : '');
+    const head = name => `<h2><span class="dot" aria-hidden="true"></span>${name}</h2>`;
+    return `<div class="usage"><article class="card agent-codex">${head('Codex')}${reading(u.codex)}</article><article class="card agent-claude">${head('Claude')}${reading(u.claude_limits)}${claudePie}</article><article class="card agent-gemini">${head('Gemini')}${u.agy_logged_in === false ? '<p class="error">Gemini deslogado. Faça login no agy.</p>' : reading(u.agy_quota)}</article><article class="card agent-kiro">${head('Kiro')}${kiro}</article></div>`;
+}
+function memoryHtml(u) {
+    const pages = u?.memory;
+    const now = Date.now() / 1000;
+    const line = p => `<li><span class="chip chip-${esc(p.type || 'note')}">${esc(p.label)}</span>${esc(p.title || '')}<span class="note">${[p.updated_at ? `há ${dur(now - p.updated_at)}` : '', p.project, p.detail].filter(Boolean).map(esc).join(' · ')}</span></li>`;
+    const body = !u ? '<p class="note">Aguardando leitura do ai-memory.</p>' : !pages ? '<p class="error">A memória não respondeu. Confira se o ai-memory está ligado.</p>' : !pages.length ? '<p class="note">Nada guardado ainda.</p>'
+        : `<ul class="memory">${pages.map(line).join('')}</ul>`;
+    return '<h2>O que os agentes guardaram na memória</h2>' + body;
+}
+let parents = {};  // session_key -> título, para a marca "delegado por"
+// Markdown do plano e dos documentos: títulos, listas, tabelas, citação, blocos de código, `código`, **negrito** e link http. Todo texto passa por esc().
+function markdown(text) {
+    const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/^\[([ xX])\] /, (_, x) => x === ' ' ? '☐ ' : '☑ ');
+    const out = [];
+    let list = null, code = null, table = null;
+    const close = () => {
+        if (list) out.push(`</${list}>`);
+        if (table) out.push('</table>');
+        list = table = null;
+    };
+    for (const line of String(text || '').split('\n')) {
+        if (code !== null) {
+            if (/^\s*```/.test(line)) { out.push(`<pre>${esc(code.join('\n'))}</pre>`); code = null; } else code.push(line);
+            continue;
+        }
+        if (/^\s*```/.test(line)) { close(); code = []; continue; }
+        const heading = line.match(/^(#{1,6})\s+(.*)/);
+        const item = line.match(/^\s*(?:([-*+])|\d+[.)])\s+(.*)/);
+        if (/^\s*\|.*\|\s*$/.test(line)) {
+            if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) continue;
+            if (!table) { close(); out.push('<table>'); table = true; }
+            out.push('<tr>' + line.trim().slice(1, -1).split('|').map(c => `<td>${inline(c.trim())}</td>`).join('') + '</tr>');
+        } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+            close();
+            out.push('<hr>');
+        } else if (/^\s*>/.test(line)) {
+            close();
+            out.push(`<blockquote>${inline(line.replace(/^[\s>]+/, ''))}</blockquote>`);
+        } else if (heading) {
+            close();
+            const level = Math.min(heading[1].length + 2, 5);
+            out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+        } else if (item) {
+            const kind = item[1] ? 'ul' : 'ol';
+            if (list !== kind) { close(); out.push(`<${kind}>`); list = kind; }
+            out.push(`<li>${inline(item[2])}</li>`);
+        } else if (line.trim()) {
+            close();
+            out.push(`<p>${inline(line)}</p>`);
+        } else close();
+    }
+    close();
+    if (code !== null) out.push(`<pre>${esc(code.join('\n'))}</pre>`);
+    return out.join('');
+}
+const MODE_LABEL = {default: 'revisando cada edição', acceptEdits: 'aceitando edições', auto: 'modo auto', dontAsk: 'sem perguntar', bypassPermissions: 'sem pedir permissão'};
+let plans = [];
+let socket = null;
+let openPlan = null;  // id do plano aberto em #planos/<id>; null mostra a lista
+let planGone = false;  // o plano aberto sumiu (respondido no terminal ou sessão fechada)
+let plansLoaded = false;  // antes do 1º estado do servidor, plano não encontrado ainda não quer dizer que sumiu
+const drafts = {};  // id do plano -> comentário digitado, preservado entre atualizações
+const isDoc = p => p.kind === 'doc';
+const docTerminal = p => (latest?.agents || []).find(a => a.session_key === p.session_key && !a.parent)?.terminal;
+const plansKey = () => plans.map(p => [p.id, p.error || '', isDoc(p) && !!docTerminal(p), isDoc(p) && plans.filter(o => isDoc(o) && o.session_key === p.session_key).length].join()).join('|');
+function docHtml(p) {
+    const others = plans.filter(o => isDoc(o) && o.session_key === p.session_key).length - 1;
+    const button = (action, label, extra = '') => `<button type="button" data-plan="${esc(p.id)}" data-action="${action}"${extra}>${label}</button>`;
+    const follow = docTerminal(p) ? button('approve', 'Aprovar e seguir', ' data-follow="1" class="primary"') : '';
+    const hint = [others ? `Falta${others > 1 ? 'm' : ''} mais ${others} documento${others > 1 ? 's' : ''} desta sessão: o agente recebe tudo junto, depois do último.` : '',
+        follow ? '"Aprovar e seguir" escreve e envia a aprovação no terminal da sessão.' : 'Sessão aberta fora do painel: para o agente seguir depois de aprovado, responda nela.'].filter(Boolean).join(' ');
+    return `<article class="card plan-card agent-claude" data-plan-card="${esc(p.id)}"><div class="top"><span class="kind"><span class="dot" aria-hidden="true"></span>Claude</span><span class="note">${esc(p.project || '')}</span><span class="badge">documento esperando você</span></div><h2 class="task-title">${esc(p.name)}</h2><p class="note">${esc(p.path)} · chegou ${at(p.at)}${p.truncated ? ' · cortado em 50 mil caracteres' : ''}</p>${parents[p.session_key] ? `<p class="note">Sessão: ${esc(parents[p.session_key])}</p>` : ''}<div class="plan-text">${markdown(p.plan)}</div>${p.error ? `<p class="error" role="alert">${esc(p.error)}</p>` : ''}<label class="note" for="comment-${esc(p.id)}">Comentário (vai para o Claude se você pedir ajuste)</label><textarea id="comment-${esc(p.id)}" data-comment="${esc(p.id)}" data-focus="comment-${esc(p.id)}">${esc(drafts[p.id] || '')}</textarea><div class="plan-buttons">${follow}${button('approve', 'Só aprovar')}${button('reject', 'Pedir ajuste')}</div><p class="note">${hint}</p></article>`;
+}
+function planTitle(text) {
+    const heading = String(text || '').split('\n').map(line => line.match(/^#{1,6}\s+(.*)/)).find(Boolean);
+    return heading ? heading[1].trim() : 'Plano sem título';
+}
+function planHtml(p) {
+    if (isDoc(p)) return docHtml(p);
+    const resume = p.previous_mode && p.previous_mode !== 'default'
+        ? `<button type="button" class="primary" data-plan="${esc(p.id)}" data-action="approve" data-mode="${esc(p.previous_mode)}">Aprovar e seguir (${esc(MODE_LABEL[p.previous_mode] || p.previous_mode)})</button><button type="button" data-plan="${esc(p.id)}" data-action="approve" data-mode="default">Aprovar, revisando cada edição</button>`
+        : `<button type="button" class="primary" data-plan="${esc(p.id)}" data-action="approve" data-mode="default">Aprovar</button>`;
+    return `<article class="card plan-card agent-claude" data-plan-card="${esc(p.id)}"><div class="top"><span class="kind"><span class="dot" aria-hidden="true"></span>Claude</span><span class="note">${esc(p.project || '')}</span><span class="badge">plano esperando você</span></div><h2 class="task-title">${esc(parents[p.session_key] || `${p.project} — plano para aprovar`)}</h2><p class="note">${esc(p.dir || '')} · chegou ${at(p.at)}${p.truncated ? ' · plano cortado em 50 mil caracteres' : ''}</p><div class="plan-text">${markdown(p.plan)}</div><label class="note" for="comment-${esc(p.id)}">Comentário (vai para o Claude se você pedir ajuste)</label><textarea id="comment-${esc(p.id)}" data-comment="${esc(p.id)}" data-focus="comment-${esc(p.id)}">${esc(drafts[p.id] || '')}</textarea><div class="plan-buttons">${resume}<button type="button" data-plan="${esc(p.id)}" data-action="reject">Pedir ajuste</button><button type="button" class="later" data-plan="${esc(p.id)}" data-action="terminal">Responder no terminal</button></div></article>`;
+}
+function planListHtml() {
+    const gone = planGone ? '<p class="plan-gone" role="status">Isso já foi respondido em outro lugar.</p>' : '';
+    if (!plans.length) return `${gone}<p class="section">Esperando você · 0</p><div class="empty">Nenhum plano ou documento esperando você.</div>`;
+    const now = Date.now() / 1000;
+    const rows = [...plans].sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => `<li><a href="#planos/${esc(p.id)}"><span class="top"><span class="kind agent-claude"><span class="dot" aria-hidden="true"></span>Claude</span><span class="note">${isDoc(p) ? 'documento' : 'plano'}</span><span class="note">${esc(p.project || '')}</span><span class="note">chegou há ${dur(now - (p.at || now))}</span></span><span class="plan-name">${esc(isDoc(p) ? p.name : planTitle(p.plan))}</span><span class="note">${esc(parents[p.session_key] || p.project || 'Sessão sem título')}${drafts[p.id] ? ' · comentário em rascunho' : ''}</span>${p.error ? `<span class="error">${esc(p.error)}</span>` : ''}</a></li>`).join('');
+    return `${gone}<p class="section">Esperando você · ${plans.length}</p><ul class="plan-list">${rows}</ul>`;
+}
+function renderPlans() {
+    const box = document.getElementById('plans');
+    const plan = plans.find(p => p.id === openPlan);
+    if (openPlan && !plan && !plansLoaded) { box.innerHTML = '<p class="note">Carregando…</p>'; return; }
+    if (openPlan && !plan) {  // o plano aberto saiu da lista: volta pra lista com o aviso
+        planGone = true;
+        openPlan = null;
+        location.hash = '#planos';
+    }
+    const active = document.activeElement?.dataset?.comment;
+    const caret = active ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    box.innerHTML = plan ? `<a class="plan-back" href="#planos">← Voltar pra lista</a>${planHtml(plan)}` : planListHtml();
+    if (active) {
+        const field = document.querySelector(`[data-comment="${CSS.escape(active)}"]`);
+        if (field) { field.focus({preventScroll:true}); field.setSelectionRange?.(...caret); }
+    }
+}
+function renderPlanCount() {
+    document.querySelectorAll('[data-plans-count]').forEach(el => { el.textContent = plans.length; el.hidden = !plans.length; });
+    const n = plans.length;
+    document.getElementById('plans-banner').innerHTML = n ? `<div class="plan-banner"><span><strong>${n}</strong> para aprovar</span><a href="#planos">Abrir aprovações</a></div>` : '';
+}
+// Testes guiados: um passo por vez, mandado pelo hook do Claude ou pela MCP do Codex/agy.
+let steps = [], stepLog = {};
+let failOpen = null;  // id do passo com a caixa "Deu errado" aberta
+const shots = {};  // id do passo -> prints colados (data URL), preservados entre atualizações
+const shotError = {};  // id do passo -> motivo de um print não ter entrado
+const SHOT_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const SHOTS_MAX = 4, SHOT_BYTES = 4 * 1024 * 1024;  // os mesmos limites do painel.py
+const STEP_FIELDS = [['onde', 'Onde'], ['faca', 'Faça'], ['dado', 'Dado'], ['esperado', 'Esperado']];
+const STEP_RESULT = {ok: 'ok', skip: 'pulado', fail: 'deu errado'};
+function stepParts(text) {
+    const lines = String(text || '').split('\n');
+    const first = lines[0].replace(/^\s*Passo\s+\d+\s+de\s+\d+\s*[·\-:]\s*/i, '').trim();
+    const fields = [], rest = [];
+    for (const line of lines.slice(1)) {
+        const m = line.match(/^\s*(Onde|Fa[çc]a|Dado|Esperado|Retorno|Responda)\s*:\s*(.*)$/i);
+        if (m) fields.push([m[1].toLowerCase().replace('ç', 'c'), m[2].trim()]);
+        else if (fields.length && line.trim()) fields.at(-1)[1] += '\n' + line.trim();
+        else if (line.trim()) rest.push(line);
+    }
+    return {title: first || 'Passo sem título', fields: fields.filter(([k]) => k !== 'responda' && k !== 'retorno'), rest: rest.join('\n'),
+        reply: fields.find(([k]) => k === 'retorno')?.[1] || ''};
+}
+const linkify = (value, web) => esc(value).replace(/https?:\/\/[^\s<>"']+/g, url => `<a href="${url}" target="_blank" rel="noopener">${url}</a>${web ? ` <button type="button" data-beside="${url}" data-web-name="${esc(web)}">Abrir ao lado</button>` : ''}`).replace(/\n/g, '<br>');
+function addShots(id, files) {
+    delete shotError[id];
+    for (const file of files) {
+        const list = shots[id] ||= [];
+        if (!SHOT_TYPES.includes(file.type)) { shotError[id] = 'Só PNG, JPEG, WebP ou GIF.'; continue; }
+        if (file.size > SHOT_BYTES) { shotError[id] = 'Cada imagem pode ter até 4 MB.'; continue; }
+        if (list.length >= SHOTS_MAX) { shotError[id] = `Até ${SHOTS_MAX} imagens por resposta.`; break; }
+        const shot = {url: ''};  // reserva o lugar: o limite vale mesmo com a leitura em andamento
+        list.push(shot);
+        const reader = new FileReader();
+        reader.onload = () => { shot.url = reader.result; renderSteps(); };
+        reader.onerror = () => { shots[id] = (shots[id] || []).filter(x => x !== shot); shotError[id] = 'Não deu para ler a imagem.'; renderSteps(); };
+        reader.readAsDataURL(file);
+    }
+    renderSteps();
+}
+function shotsHtml(st) {
+    const list = (shots[st.id] || []).map((shot, i) => `<span class="step-shot">${shot.url ? `<img src="${esc(shot.url)}" alt="Print ${i + 1}">` : '<span class="note">lendo…</span>'}<button type="button" data-shot="${esc(st.id)}" data-index="${i}" aria-label="Remover print ${i + 1}">×</button></span>`).join('');
+    const error = shotError[st.id] || st.error;
+    return `<div class="step-shots">${list}<button type="button" data-pick="${esc(st.id)}">Escolher imagem</button><input type="file" accept="${SHOT_TYPES.join(',')}" multiple hidden data-file="${esc(st.id)}"></div>${error ? `<p class="step-error" role="alert">${esc(error)}</p>` : ''}`;
+}
+const stepAgent = key => (latest?.agents || []).find(a => a.session_key === key);
+// O que o Claude escreveu desde a sua última resposta, lido do log. Codex e agy mandam no "Retorno" do passo.
+const saidHtml = (agent, text) => text ? `<div class="step-reply"><p class="note">${esc(agent)} disse</p><div class="plan-text">${markdown(text)}</div></div>` : '';
+function waitingHtml(key) {
+    const log = stepLog[key];
+    const last = log && [...log.steps].sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+    if (!last || (last.result !== 'fail' && last.step >= last.total)) return '';
+    const agent = stepAgent(key);
+    if (!agent) return last.result === 'fail' && log.agent !== 'Claude'
+        ? `<div class="step-reply"><p>Enviado. A explicação do ${esc(log.agent)} vem no próximo passo ou no terminal.</p></div>` : '';
+    const status = activity(agent) === 'working' ? (last.result === 'fail' ? `${log.agent} está investigando o passo ${last.step}…` : `${log.agent} está preparando o próximo passo…`)
+        : activity(agent) === 'waiting' ? `${log.agent} espera você no terminal.` : `${log.agent} está sem atividade recente. Confira no terminal.`;
+    const go = agent.terminal ? `<button type="button" data-go-terminal="${esc(agent.terminal)}">Abrir terminal</button>` : '';
+    return `<div class="step-reply"><p role="status"><strong>${esc(status)}</strong></p>${agent.said ? `<div class="plan-text">${markdown(agent.said)}</div>` : ''}${go}</div>`;
+}
+// Muda quando a aba precisa ser redesenhada; a coleta de 5 s sem novidade não mexe na tela.
+const stepsKey = () => JSON.stringify([steps.map(st => [st.id, st.error, stepAgent(st.log_key)?.said]), stepLog, Object.keys(stepLog).map(waitingHtml)]);
+function stepHtml(st) {
+    const parts = stepParts(st.text);
+    const body = parts.fields.length
+        ? `<dl class="step-fields">${parts.fields.map(([k, v]) => `<dt>${esc(STEP_FIELDS.find(f => f[0] === k)?.[1] || k)}</dt><dd>${k === 'onde' ? linkify(v, stepAgent(st.log_key)?.terminal || 'geral') : esc(v).replace(/\n/g, '<br>')}</dd>`).join('')}</dl>${parts.rest ? `<p class="step-raw">${esc(parts.rest)}</p>` : ''}`
+        : `<p class="step-raw">${esc(st.text.split('\n').slice(1).join('\n') || st.text)}</p>`;
+    const pct = Math.round(st.step / st.total * 100);
+    const kind = String(st.agent || '').toLowerCase();
+    return `<article class="card step-card agent-${esc(kind)}" data-step-card="${esc(st.id)}"><div class="step-head"><span class="kind"><span class="dot" aria-hidden="true"></span>${esc(st.agent)}</span><span class="note">${esc(st.project || '')}</span><span class="step-count">Passo ${st.step} de ${st.total}<span class="meter-bar" role="img" aria-label="Passo ${st.step} de ${st.total}"><span style="--p:${pct}"></span></span></span></div>${saidHtml(st.agent, parts.reply || stepAgent(st.log_key)?.said)}<h2 class="step-title">${esc(parts.title)}</h2>${body}<div class="plan-buttons"><button type="button" class="primary" data-step="${esc(st.id)}" data-action="ok">OK, próximo (Enter)</button><button type="button" data-step="${esc(st.id)}" data-action="skip">Pular</button><button type="button" data-step="${esc(st.id)}" data-action="fail-open">Deu errado</button><button type="button" class="later" data-step="${esc(st.id)}" data-action="terminal">Responder no terminal</button></div><div class="step-fail" ${failOpen === st.id ? '' : 'hidden'}><label class="note" for="fail-${esc(st.id)}">O que apareceu? Escreva ou cole o print com Ctrl+V. Enter envia para o ${esc(st.agent)}; Shift+Enter quebra a linha.</label><textarea id="fail-${esc(st.id)}" data-comment="step:${esc(st.id)}" data-focus="fail-${esc(st.id)}">${esc(drafts['step:' + st.id] || '')}</textarea>${shotsHtml(st)}<div class="plan-buttons"><button type="button" class="primary" data-step="${esc(st.id)}" data-action="fail">Enviar ao agente</button></div></div></article>`;
+}
+function stepLogHtml(key) {
+    const log = stepLog[key];
+    if (!log || !log.steps.length) return '';
+    const rows = log.steps.map(s => `<li><span class="n">${s.step}</span><span>${esc(stepParts(s.title).title)}</span><span class="r ${esc(s.result)}">${STEP_RESULT[s.result] || esc(s.result)}</span>${s.comment || s.prints ? `<span class="c">${esc([s.comment, s.prints ? `${s.prints} ${s.prints === 1 ? 'print' : 'prints'}` : ''].filter(Boolean).join(' · '))}</span>` : ''}</li>`).join('');
+    return `<p class="section">Passos desta sessão · ${esc(log.agent)} · ${esc(log.project)}</p><ul class="step-log">${rows}</ul>`;
+}
+function renderSteps() {
+    const box = document.getElementById('steps');
+    const current = [...steps].sort((a, b) => (a.at || 0) - (b.at || 0));
+    const shown = new Set(current.map(st => st.log_key));
+    const others = Object.entries(stepLog).filter(([k]) => !shown.has(k)).sort((a, b) => b[1].at - a[1].at).slice(0, 3);
+    const active = document.activeElement?.dataset?.comment;
+    const caret = active ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    box.innerHTML = (current.length
+        ? current.map(st => stepHtml(st) + stepLogHtml(st.log_key)).join('')
+        : '<p class="section">Testes guiados · 0</p><div class="empty">Nenhum teste guiado em andamento. Aparece aqui quando um agente manda um passo.</div>')
+        + others.map(([k]) => waitingHtml(k) + stepLogHtml(k)).join('');
+    if (active) {
+        const field = document.querySelector(`[data-comment="${CSS.escape(active)}"]`);
+        if (field) { field.focus({preventScroll:true}); field.setSelectionRange?.(...caret); }
+    }
+}
+function renderStepCount() {
+    document.querySelectorAll('[data-steps-count]').forEach(el => { el.textContent = steps.length; el.hidden = !steps.length; });
+}
+function sessionPlan(a) {
+    const p = a.plan;
+    if (!p || !p.text) return '';
+    const label = {aguardando: 'esperando aprovação', aprovado: 'aprovado', recusado: 'recusado'}[p.status] || p.status;
+    return details(a.key + ':plan', `Plano (${label})`, `<p class="plan-status ${esc(p.status)}">${p.at ? `Plano de ${at(p.at)} · ` : ''}${esc(label)}</p><div class="plan-text">${markdown(p.text)}</div>`);
+}
+// ---- aba Terminal ----
+let terminals = [];
+let projectList = '';
+let closing = null;  // terminal com o primeiro clique em Encerrar
+let view = null;  // terminal desenhado na página: {name, term, socket, observer, timer}
+const terminalHash = name => '#terminal/' + encodeURIComponent(name);
+const terminalAgent = name => (latest?.agents || []).find(a => a.terminal === name && !a.parent);
+const terminalLabel = name => terminals.find(t => t.name === name)?.label || name;  // primeiro pedido ou o nome que você deu
+const terminalButtons = name => `<button type="button" data-rename="${esc(name)}">Renomear</button><button type="button" data-window="${esc(name)}">Abrir janela</button><button type="button" data-end="${esc(name)}">${closing === name ? 'Confirmar: encerrar' : 'Encerrar'}</button>`;
+function setHtml(id, html) {  // só mexe quando muda, para a coleta de 5 s não tirar o foco de um botão
+    const box = document.getElementById(id);
+    if (box.shown === html) return false;
+    box.innerHTML = html;
+    box.shown = html;
+    return true;
+}
+// Abas em cima do terminal aberto, na ordem da lista. Não é <nav>: o showTab() mexe no aria-current de todo `nav a`.
+function terminalTabs(current) {
+    const open = terminals.some(t => t.name === current) ? terminals : [...terminals, {name:current}];  // recém-aberto ou já encerrado
+    const tab = t => {
+        const label = t.label || t.name, kind = terminalAgent(t.name)?.kind || t.agent || '';
+        return `<a class="agent-${esc(kind.toLowerCase())}" href="${terminalHash(t.name)}" title="${esc([label, kind, t.dir].filter(Boolean).join(' · '))}"${t.name === current ? ' aria-current="page"' : ''}><span class="dot" aria-hidden="true"></span><span class="label">${esc(label)}</span></a>`;
+    };
+    return `<div class="term-tabs" role="navigation" aria-label="Terminais abertos">${open.map(tab).join('')}</div>`;
+}
+function renderTerminals() {
+    const row = t => {
+        const agent = terminalAgent(t.name);
+        const kind = agent?.kind || t.agent || 'devtator';
+        const last = agent?.last ?? (agent?.has_task ? agent.title : '');
+        return `<article class="card agent-${esc(kind.toLowerCase())}"><div class="top"><span class="kind"><span class="dot" aria-hidden="true"></span>${esc(kind)}</span><span class="note">${esc(t.dir || t.title)}</span>${agent ? `<span class="badge">${LABEL[activity(agent)] || ''}</span>` : ''}</div><h2 class="task-title">${esc(t.label || t.name)}</h2>${last && last !== t.label ? `<p class="note">Último pedido: ${esc(last)}</p>` : ''}<p class="note">Aberto em ${at(t.created_at)}${t.attached ? ` · ${t.attached} ${t.attached === 1 ? 'tela ligada' : 'telas ligadas'}` : ''}</p><div class="plan-buttons"><a class="enter" href="${terminalHash(t.name)}">Entrar em ${esc(t.name)}</a>${terminalButtons(t.name)}</div></article>`;
+    };
+    setHtml('terminal-list', `<p class="section">Terminais abertos · ${terminals.length}</p>` + (terminals.map(row).join('') || '<div class="empty">Nenhum terminal aberto pelo painel. Abra um aqui em cima ou digite <code>dev</code> num terminal.</div>'));
+    if (view && setHtml('terminal-bar', `<a href="#terminal">← Terminais</a><button type="button" class="beside" data-beside="" data-web-name="${esc(view.name)}">Navegador</button>${terminalTabs(view.name)}<span class="note" role="status">${esc(view.status)}</span><span class="buttons">${terminalButtons(view.name)}</span>`)) document.querySelector('.term-tabs [aria-current]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+    const options = (latest?.projects || []).map(path => `<option value="${esc(path)}"></option>`).join('');
+    if (options !== projectList) { projectList = options; document.getElementById('terminal-dirs').innerHTML = options; }
+}
+function terminalError(text) { document.getElementById('terminal-error').textContent = text; }
+function setOpening(on) {
+    const button = document.getElementById('terminal-submit');
+    button.disabled = on;
+    button.textContent = on ? 'Abrindo…' : 'Abrir';
+}
+function openTerminal(request) {
+    if (socket?.readyState !== 1) { terminalError('Sem conexão com o painel. Tente de novo em alguns segundos.'); return; }
+    terminalError('');
+    setOpening(true);
+    socket.send(JSON.stringify({type:'terminal_open', free:load('terminal', {}).free === true, ...request}));
+}
+function terminalResult(result) {
+    if (result.type === 'terminal_open') setOpening(false);
+    if (result.error) {
+        terminalError(result.error);
+        if (location.hash !== '#terminal') location.hash = '#terminal';  // o aviso mora na lista
+    } else if (result.type === 'terminal_open') location.hash = terminalHash(result.name);
+    else if (result.type === 'terminal_close' && view?.name === result.name) location.hash = '#terminal';
+}
+function leaveTerminal() {
+    if (!view) return;
+    clearTimeout(view.timer);
+    view.observer.disconnect();
+    view.socket.onclose = null;
+    view.socket.close();
+    view.term.dispose();
+    view = null;
+}
+function enterTerminal(name) {
+    if (view?.name === name) return;
+    leaveTerminal();
+    if (typeof Terminal === 'undefined' || typeof FitAddon === 'undefined') {  // sem isto a tela ficava vazia, sem explicação
+        document.getElementById('terminal-bar').shown = null;
+        document.getElementById('terminal-bar').innerHTML = '<p class="error" role="alert">A página não carregou o que desenha o terminal. A sessão continua aberta.</p><button type="button" data-reload>Recarregar a página</button>';
+        return;
+    }
+    const box = document.getElementById('terminal-screen');
+    const term = new Terminal({fontSize:14, fontFamily:'"JetBrains Mono","Ubuntu Mono","DejaVu Sans Mono",monospace', scrollback:0, cursorBlink:true, theme:{background:'#121212'}});
+    const fit = new FitAddon.FitAddon();
+    const bytes = new TextEncoder();
+    const mine = view = {name, term, status:'conectando…', timer:null};
+    const send = data => { if (mine.socket.readyState === 1) mine.socket.send(data); };
+    const status = text => { mine.status = text; if (view === mine) renderTerminals(); };
+    term.loadAddon(fit);
+    term.open(box);
+    fit.fit();
+    term.onData(data => send(bytes.encode(data)));
+    term.onResize(size => send(JSON.stringify(size)));
+    term.attachCustomKeyEventHandler(e => {
+        const ctrl = e.ctrlKey && !e.altKey && !e.metaKey;
+        if (ctrl && e.code === 'KeyV') return false;  // o navegador cola, e o xterm recebe o texto
+        if (ctrl && e.code === 'KeyC' && term.hasSelection()) {  // copia; sem seleção, o Ctrl+C interrompe
+            if (e.type === 'keydown') setTimeout(() => term.clearSelection());
+            return false;
+        }
+        if (e.key === 'Enter' && e.shiftKey) {  // quebra a linha em vez de enviar
+            e.preventDefault();
+            if (e.type === 'keydown') send(bytes.encode('\x1b\r'));
+            return false;
+        }
+        return true;
+    });
+    mine.observer = new ResizeObserver(() => fit.fit());
+    mine.observer.observe(box);
+    const dial = () => {
+        const ws = mine.socket = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/terminal');
+        ws.binaryType = 'arraybuffer';
+        ws.onopen = () => { term.reset(); ws.send(JSON.stringify({name, cols:term.cols, rows:term.rows})); status(''); };
+        ws.onmessage = e => term.write(new Uint8Array(e.data));
+        ws.onclose = e => {
+            if (e.code === 1008) { status(e.reason || 'terminal encerrado'); return; }
+            status('reconectando…');  // o painel reiniciou ou a sessão acabou: a próxima tentativa diz qual
+            mine.timer = setTimeout(dial, 1000);
+        };
+    };
+    dial();
+    term.focus();
+}
+// Botão direito é do terminal (menu do tmux). Com Shift, o do navegador, como já é na seleção de texto.
+document.addEventListener('contextmenu', e => {
+    if (view && !e.shiftKey && e.target.closest?.('#terminal-screen')) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+// Print na área de transferência: o agente lê a imagem sozinho quando recebe o Ctrl+V.
+document.addEventListener('paste', e => {
+    if (!view || !e.target.closest?.('#terminal-screen') || !e.clipboardData?.files.length || e.clipboardData.getData('text/plain')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    view.socket.send(new Uint8Array([0x16]));
+}, true);
+// Retomar: só conversa do Claude e do Codex, com o id completo, e nunca a de um subagente.
+function resumable(a) {
+    const [agent, id] = String(a.session_key || '').split(':');
+    return ['claude', 'codex'].includes(agent) && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id || '') && !a.parent && a.dir ? {agent, id} : null;
+}
+function terminalLink(a, history) {
+    if (history) {
+        const talk = resumable(a);
+        return talk ? `<button type="button" class="open-terminal" data-resume="${esc(talk.id)}" data-agent-id="${talk.agent}" data-dir="${esc(a.dir)}">Retomar no painel</button>` : '';
+    }
+    if (a.terminal) return `<a class="open-terminal" href="${terminalHash(a.terminal)}">Abrir terminal</a>`;
+    if (!a.pid) return '';
+    return `<span class="note open-terminal-note">Aberta fora do painel, só leitura.${resumable(a) ? ' Para controlar, feche lá e use Retomar no Histórico.' : ''}</span>`;
+}
+function card(a, history = false) {
+    const status = activity(a);
+    const tone = ({working:'trabalhando',waiting:'parado',stalled:'interrompido',unknown:'unknown',completed:'terminou',interrupted:'interrompido'})[status] || 'unknown';
+    const start = a.task_started_at;
+    const duration = a.task_duration === null || a.task_duration === undefined ? 'Duração da tarefa não registrada' : `${history || a.task_finished_at ? 'Duração da tarefa' : 'Tarefa em andamento há'} ${dur(a.task_duration)}`;
+    const files = a.files || [];
+    const technical = `<p class="note">${esc(a.dir || 'Sem pasta')} ${a.pid ? `· processo ${a.pid}` : ''}</p>${a.prompt ? `<p>${esc(a.prompt)}</p>` : ''}${a.step ? `<pre>${esc(a.step)}</pre>` : ''}${a.steps ? `<p class="note">${a.steps} passos na sessão</p>` : ''}`;
+    return `<article class="card ${tone} agent-${esc(String(a.kind || '').toLowerCase())}" data-agent="${esc(a.key)}" data-activity="${status}"><div class="top"><span class="kind"><span class="dot" aria-hidden="true"></span>${esc(a.kind)}</span><span class="note">${esc(a.project || '')}</span><span class="badge">${LABEL[status] || 'estado desconhecido'}</span></div><h2 class="task-title">${esc(a.title || `${a.project || a.dir || 'Sem projeto'} — Sessão sem tarefa identificada`)}</h2>${a.parent ? `<p class="note">↳ delegado por ${esc(parents[a.parent] || a.parent)}${a.delegate ? ` · ${esc(a.delegate)}` : ''}</p>` : ''}<p class="reason">${esc(a.reason || '')}</p><div class="meta"><span>${duration}</span>${!history ? `<span>Sessão aberta há ${dur(a.age)}</span>` : ''}${start ? `<span>Início: ${at(start)}</span>` : ''}${a.task_finished_at ? `<span>Fim: ${at(a.task_finished_at)}</span>` : ''}</div>${!history ? `<p class="note">Última atividade há ${dur(a.idle)} · ${status === 'working' ? 'Ação atual' : 'Última ação'}: ${esc(a.action || 'Sem ação detalhada')}</p>` : ''}${!history ? sessionPlan(a) : ''}${a.final ? details(a.key + ':final', 'Resumo da conclusão', `<pre>${esc(a.final)}</pre>`) : ''}${files.length ? details(a.key + ':files', `${files.length} arquivo(s) com alterações no projeto`, `<ul>${files.map(f => `<li>${esc(f)}</li>`).join('')}</ul>`) : ''}${details(a.key + ':technical', 'Detalhes técnicos', technical)}<div class="actions">${terminalLink(a, history)}<button type="button" data-hide="${esc(a.key)}">${history ? 'Dispensar do histórico' : 'Ocultar cartão'}</button></div></article>`;
+}
+function render(state) {
+    latest = state;
+    const all = state.agents || [];
+    parents = Object.fromEntries(all.filter(a => a.session_key).map(a => [a.session_key, a.title || a.project]));
+    const active = all.filter(a => a.pid || ['trabalhando','parado'].includes(a.status));
+    const history = state.history || all.filter(a => ['terminou','interrompido'].includes(a.status));
+    const count = status => active.filter(a => activity(a) === status).length;
+    const today = new Date(Date.now()).setHours(0, 0, 0, 0) / 1000;
+    const doneToday = history.filter(a => !hidden.has(a.key) && a.activity === 'completed' && (a.task_finished_at || a.recorded_at) >= today).length;
+    const stat = (cls, n, text) => `<span class="n-${cls}${n ? '' : ' n-zero'}"><strong>${n}</strong> ${text}</span>`;
+    document.getElementById('overview').innerHTML = stat('working', count('working'), 'trabalhando') + stat('waiting', count('waiting'), 'aguardando você') + stat('stalled', count('stalled'), 'sem atividade recente') + stat('unknown', count('unknown'), 'sem tarefa identificada') + stat('history', doneToday, doneToday === 1 ? 'concluída hoje' : 'concluídas hoje') + recommendationHtml(state.usage);
+    const projectSelect = document.getElementById('project-filter');
+    const projects = [...new Set([...active, ...history].map(a => a.dir || ''))].sort();
+    if (filters.project && !projects.includes(filters.project)) projects.push(filters.project);
+    projectSelect.innerHTML = '<option value="">Todos os projetos</option>' + projects.filter(Boolean).map(path => `<option value="${esc(path)}">${esc(path)}</option>`).join('');
+    projectSelect.value = filters.project;
+    const matches = a => !hidden.has(a.key) && (!filters.project || a.dir === filters.project) && (!filters.kind || a.kind === filters.kind) && (!filters.empty || a.has_task);
+    const rank = {working:0,waiting:1,stalled:2,unknown:3};
+    const shown = active.filter(matches).sort((a,b) => (rank[activity(a)] ?? 4) - (rank[activity(b)] ?? 4) || a.idle-b.idle);
+    const done = history.filter(matches).sort((a,b) => (b.task_finished_at || 0)-(a.task_finished_at || 0));
+    const focus = document.activeElement?.dataset?.focus;
+    document.getElementById('list').innerHTML = `<p class="section">Sessões abertas · ${shown.length} de ${active.length}</p>` + (shown.length ? shown.map(a => card(a)).join('') : '<div class="empty">Nenhuma sessão corresponde aos filtros.</div>');
+    document.getElementById('history-list').innerHTML = `<p class="section">Histórico de tarefas · últimos 7 dias · ${done.length}</p>` + (done.length ? done.slice(0, historyLimit).map(a => card(a, true)).join('') : '<div class="empty">Nenhuma conclusão registrada com estes filtros.</div>') + (done.length > historyLimit ? '<button type="button" id="more-history">Mostrar mais tarefas do histórico</button>' : '') + (state.history_error ? `<p class="error">${esc(state.history_error)}</p>` : '');
+    document.getElementById('consumption').innerHTML = '<h2>Consumo</h2><p class="note">Valores da última medição de cada modelo.</p>' + usageHtml(state.usage);
+    document.getElementById('memory').innerHTML = memoryHtml(state.usage);
+    renderTerminals();
+    if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
+    document.getElementById('updated').className = state.error ? 'updated error' : 'updated fine';
+    document.getElementById('updated').textContent = state.error ? `Erro na coleta: ${state.error}` : `atualizado ${state.updated ?? ''}`;
+    document.getElementById('restore-hidden').disabled = hidden.size === 0;
+    if (!inPane) document.title = `(${count('working')}) Wallcode${steps.length ? ' · passo de teste esperando você' : plans.length ? ` · ${plans.length} para aprovar` : count('waiting') ? ' · aguardando você' : ''}`;
+}
+let pageVersion = null;  // versão do index.html que esta página carregou
+function receive(state) {
+    if (state.terminal_result) { terminalResult(state.terminal_result); return; }
+    // O painel foi atualizado: recarrega sozinho (no VS Code o F5 não recarrega), sem perder o que você está escrevendo.
+    pageVersion ??= state.page;
+    if (state.page !== pageVersion && !inPane && !busy()) { location.reload(); return; }
+    const before = plansLoaded ? plansKey() : null;
+    plans = state.plans || [];
+    plansLoaded = true;
+    for (const box of [drafts, carry.drafts]) for (const id of Object.keys(box)) if (!id.startsWith('step:') && !plans.some(p => p.id === id)) delete box[id];
+    const stepsBefore = stepsKey();
+    steps = state.steps || [];
+    const labels = JSON.stringify(terminals.map(t => [t.name, t.label]));
+    terminals = state.terminals || [];
+    if (!inPane && labels !== JSON.stringify(terminals.map(t => [t.name, t.label]))) placePanes();  // título das divisões
+    stepLog = state.step_log || {};
+    for (const box of [drafts, carry.drafts]) for (const id of Object.keys(box)) if (id.startsWith('step:') && !steps.some(st => 'step:' + st.id === id)) delete box[id];
+    for (const box of [shots, shotError, carry.shots]) for (const id of Object.keys(box)) if (!steps.some(st => st.id === id)) delete box[id];
+    if (failOpen && !steps.some(st => st.id === failOpen)) failOpen = null;
+    render(state);
+    renderPlanCount();
+    renderStepCount();
+    renderWeb();
+    wallpapers = state.wallpapers || [];
+    showWallpaper();
+    // Só redesenha quando a lista muda: a coleta chega a cada 5 s e não pode apagar o que você está lendo ou digitando.
+    if (plansKey() !== before) renderPlans();
+    if (stepsKey() !== stepsBefore) renderSteps();
+}
+function connect() {
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    socket = new WebSocket(protocol + '//' + location.host + '/ws');
+    socket.onmessage = event => { try { receive(JSON.parse(event.data)); } catch { document.getElementById('updated').textContent = 'não foi possível exibir a atualização'; } };
+    socket.onclose = () => { setOpening(false); document.getElementById('updated').className = 'updated error'; document.getElementById('updated').textContent = 'conexão perdida; reconectando…'; setTimeout(connect, 2000); };
+    socket.onerror = () => socket.close();
+}
+document.addEventListener('input', e => { const id = e.target.dataset?.comment; if (id) drafts[id] = e.target.value; });
+document.addEventListener('change', e => { const id = e.target.dataset?.file; if (id) addShots(id, [...e.target.files]); });
+// Print colado ou solto na aba Testes vai para o passo com a caixa "Deu errado" aberta.
+function takeShots(e, data) {
+    const files = [...(data?.files || [])];
+    const id = e.target.closest?.('[data-step-card]')?.dataset.stepCard || failOpen;
+    if (!files.length || id !== failOpen || !steps.some(st => st.id === id) || location.hash !== '#testes') return;
+    e.preventDefault();
+    addShots(id, files);
+}
+document.addEventListener('paste', e => takeShots(e, e.clipboardData));
+document.addEventListener('dragover', e => { if (failOpen && location.hash === '#testes') e.preventDefault(); });
+document.addEventListener('drop', e => takeShots(e, e.dataTransfer));
+document.addEventListener('toggle', e => {
+    const key = e.target.dataset?.key;
+    if (!key || !e.target.isConnected) return;
+    e.target.open ? open.add(key) : open.delete(key);
+    save('details', [...open]);
+}, true);
+// Clique nos botões do passo ou Enter.
+function answerStep(id, action) {
+    if (action === 'fail-open') {
+        failOpen = id;
+        renderSteps();
+        document.querySelector(`[data-comment="step:${CSS.escape(id)}"]`)?.focus();
+        return;
+    }
+    const comment = (drafts['step:' + id] || '').trim();
+    const images = action === 'fail' ? (shots[id] || []) : [];
+    if (images.some(shot => !shot.url)) return;  // ainda lendo o arquivo
+    if (action === 'fail' && !comment && !images.length) {
+        document.querySelector(`[data-comment="step:${CSS.escape(id)}"]`)?.focus();
+        return;
+    }
+    socket?.send(JSON.stringify({type:'step_answer', id, action, comment: action === 'fail' ? comment : '',
+        ...(images.length ? {images: images.map(shot => shot.url.split(',')[1])} : {})}));
+    // Respondido: some da tela na hora; o próximo passo chega quando o agente mandar.
+    // O rascunho só sai no receive(): se o servidor recusar o print, o passo volta com tudo.
+    steps = steps.filter(st => st.id !== id);
+    renderSteps();
+    renderStepCount();
+}
+// Enter: envia o "Deu errado" se a caixa estiver aberta; senão, aprova o passo. Shift+Enter quebra a linha.
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.repeat || location.hash !== '#testes') return;
+    const typing = e.target.dataset?.comment?.startsWith('step:');
+    if (!typing && e.target.closest?.('a, button, input, select, textarea, summary')) return;  // o Enter já é do elemento em foco
+    const id = typing ? e.target.dataset.comment.slice(5) : failOpen || (steps.length === 1 ? steps[0].id : null);
+    if (!steps.some(st => st.id === id)) return;  // já respondido, ou dois passos esperando: só no clique, para não aprovar o errado
+    e.preventDefault();
+    answerStep(id, typing || failOpen ? 'fail' : 'ok');
+});
+document.addEventListener('click', e => {
+    if (e.target.closest('#more-history')) { historyLimit += 20; if (latest) render(latest); return; }
+    const picker = e.target.closest('[data-pick]');
+    if (picker) { document.querySelector(`[data-file="${CSS.escape(picker.dataset.pick)}"]`)?.click(); return; }
+    const shotButton = e.target.closest('[data-shot]');
+    if (shotButton) {
+        shots[shotButton.dataset.shot]?.splice(Number(shotButton.dataset.index), 1);
+        delete shotError[shotButton.dataset.shot];
+        renderSteps();
+        return;
+    }
+    const stepButton = e.target.closest('[data-step]');
+    if (stepButton) { answerStep(stepButton.dataset.step, stepButton.dataset.action); return; }
+    const decision = e.target.closest('[data-plan]');
+    if (decision) {
+        const id = decision.dataset.plan;
+        const comment = (drafts[id] || '').trim();
+        if (decision.dataset.action === 'reject' && !comment) {
+            document.querySelector(`[data-comment="${CSS.escape(id)}"]`)?.focus();
+            return;
+        }
+        socket?.send(JSON.stringify({type:'plan_decision', id, action:decision.dataset.action, mode:decision.dataset.mode || null, comment, ...(plans.some(p => p.id === id && isDoc(p)) && {follow:!!decision.dataset.follow})}));
+        document.querySelectorAll(`[data-plan="${CSS.escape(id)}"]`).forEach(b => { b.disabled = true; });
+        // Decidido: volta pra lista. O plano some de lá quando o servidor confirmar.
+        plans = plans.filter(p => p.id !== id);
+        delete drafts[id];
+        openPlan = null;
+        location.hash = '#planos';
+        renderPlans();
+        renderPlanCount();
+        return;
+    }
+    if (e.target.closest('.term-tabs [aria-current]')) view?.term.focus();  // a aba já aberta não troca de endereço: devolve o teclado
+    const goButton = e.target.closest('[data-go-terminal]');
+    if (goButton) { const hash = terminalHash(goButton.dataset.goTerminal); if (!shell().reuse(hash)) location.hash = hash; return; }
+    const besideButton = e.target.closest('[data-beside]');
+    if (besideButton) { shell().beside(webHash(besideButton.dataset.webName, besideButton.dataset.beside), globalThis); return; }
+    if (e.target.closest('[data-reload]')) { location.reload(); return; }
+    const resume = e.target.closest('[data-resume]');
+    if (resume) { openTerminal({agent:resume.dataset.agentId, dir:resume.dataset.dir, resume:resume.dataset.resume}); return; }
+    const rename = e.target.closest('[data-rename]')?.dataset.rename;
+    if (rename) {
+        const label = prompt('Nome deste terminal (vazio volta ao primeiro pedido):', terminalLabel(rename));
+        if (label !== null) socket?.send(JSON.stringify({type:'terminal_rename', name:rename, label}));
+        return;
+    }
+    const windowButton = e.target.closest('[data-window]');
+    if (windowButton) { socket?.send(JSON.stringify({type:'terminal_window', name:windowButton.dataset.window})); return; }
+    const end = e.target.closest('[data-end]')?.dataset.end || null;
+    const confirmed = end && end === closing;
+    if (end || closing) { closing = confirmed ? null : end; renderTerminals(); }  // clicar em outro lugar desiste
+    if (end) { if (confirmed) socket?.send(JSON.stringify({type:'terminal_close', name:end})); return; }
+    const button = e.target.closest('[data-hide]');
+    if (!button) return;
+    hidden.add(button.dataset.hide);
+    save('hidden', [...hidden]);
+    if (latest) render(latest);
+});
+function showFilters() {
+    document.getElementById('project-filter').value = filters.project;
+    document.getElementById('kind-filter').value = filters.kind;
+    document.getElementById('empty-filter').checked = filters.empty;
+}
+showFilters();
+for (const id of ['project-filter','kind-filter','empty-filter']) document.getElementById(id).addEventListener('change', () => {
+    filters = {project:document.getElementById('project-filter').value, kind:document.getElementById('kind-filter').value, empty:document.getElementById('empty-filter').checked};
+    save('filters', filters);
+    if (latest) render(latest);
+});
+document.getElementById('restore-hidden').addEventListener('click', () => { hidden.clear(); save('hidden', []); if (latest) render(latest); });
+document.getElementById('terminal-agent').value = load('terminal', {}).agent || 'claude';
+document.getElementById('terminal-dir').value = load('terminal', {}).dir || '';
+document.getElementById('terminal-free').checked = load('terminal', {}).free === true;
+document.getElementById('terminal-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const choice = {dir:document.getElementById('terminal-dir').value.trim(), agent:document.getElementById('terminal-agent').value, free:document.getElementById('terminal-free').checked};
+    save('terminal', choice);
+    openTerminal(choice);
+});
+// Navegador: um Chrome sem janela no servidor. Aqui chega a imagem, e daqui saem clique, tecla e endereço.
+let web = null;  // navegador na tela: {name, socket, state, size, timer, observer}
+const webHash = (name, url) => '#navegador/' + encodeURIComponent(name) + (url ? '/' + encodeURIComponent(url) : '');
+const webEl = id => document.getElementById('web-' + id);
+const webSend = message => { if (web?.socket?.readyState === 1) web.socket.send(JSON.stringify(message)); };
+function leaveWeb() {
+    if (!web) return;
+    clearTimeout(web.timer);
+    clearTimeout(web.agentTimer);
+    web.observer.disconnect();
+    if (web.socket) { web.socket.onclose = web.socket.onmessage = null; web.socket.close(); }
+    web = null;
+}
+function enterWeb(name, url) {
+    if (url) history.replaceState(null, '', webHash(name));  // o endereço é um pedido, não um lugar: recarregar não repete
+    if (inPane) parent.painel.sync();
+    if (web?.name === name) {
+        if (url && web.socket.readyState === 1) webGo(url);
+        else if (url) { web.wanted = url; if (web.closed) { web.closed = null; web.dial(); } }
+        renderWeb();
+        return;
+    }
+    leaveWeb();
+    const box = webEl('screen'), canvas = box.querySelector('canvas');
+    const mine = web = {name, state:{}, wanted:url || null, agent:null, timer:null, drawn:0, seq:0};
+    canvas.width = canvas.height = 0;
+    webEl('url').value = '';
+    const measure = () => ({type:'size', w:Math.max(50, box.clientWidth), h:Math.max(50, box.clientHeight)});
+    mine.observer = new ResizeObserver(() => { clearTimeout(mine.sizing); mine.sizing = setTimeout(() => { if (web === mine && box.clientWidth) webSend(measure()); }, 80); });
+    mine.observer.observe(box);
+    mine.dial = () => {
+        const ws = mine.socket = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/navegador');
+        ws.binaryType = 'blob';
+        mine.fresh = true;
+        ws.onopen = () => { mine.closed = null; ws.send(JSON.stringify({name})); webSend(measure()); };
+        ws.onmessage = async e => {
+            if (typeof e.data === 'string') { webState(mine, JSON.parse(e.data)); return; }
+            const seq = ++mine.seq, picture = await createImageBitmap(e.data);
+            if (web !== mine || seq < mine.drawn) return;  // um quadro mais novo já foi desenhado
+            mine.drawn = seq;
+            if (canvas.width !== picture.width || canvas.height !== picture.height) { canvas.width = picture.width; canvas.height = picture.height; }
+            canvas.getContext('2d').drawImage(picture, 0, 0);
+            picture.close();
+        };
+        ws.onclose = e => {
+            if (web !== mine || mine.closed) return;
+            if (e.code === 1008) { mine.closed = e.reason || 'O navegador não abriu.'; renderWeb(); return; }
+            mine.lost = true;
+            renderWeb();
+            mine.timer = setTimeout(mine.dial, 1000);
+        };
+    };
+    mine.dial();
+    renderWeb();
+}
+function webGo(url) { web.wanted = null; webSend({type:'go', url}); webEl('keys').focus({preventScroll:true}); }
+function webState(mine, news) {
+    if (web !== mine) return;
+    mine.lost = false;
+    if (news.copied !== undefined) { if (news.copied) navigator.clipboard.writeText(news.copied).catch(() => {}); return; }
+    if (news.printed) { mine.done = `Print escrito no terminal ${news.printed}. Complete a mensagem lá.`; renderWeb(); setTimeout(() => { if (mine.done) { mine.done = null; renderWeb(); } }, 6000); return; }
+    if (news.print) { webPrinted(news.print); return; }
+    if (news.gone) {
+        mine.closed = news.notice || 'Navegador fechado.';
+        mine.socket.onclose = null;
+        mine.socket.close();
+        renderWeb();
+        return;
+    }
+    if (mine.agent !== null && news.agent !== mine.agent) {
+        mine.agentOn = true;
+        clearTimeout(mine.agentTimer);
+        mine.agentTimer = setTimeout(() => { mine.agentOn = false; renderWeb(); }, 4000);
+    }
+    mine.agent = news.agent;
+    mine.state = news;
+    const last = load('navegador', {});
+    if (news.url) { if (last[mine.name] !== news.url) save('navegador', {...last, [mine.name]:news.url}); }
+    if (mine.fresh) {  // acabou de ligar: vai ao que foi pedido ou volta para onde estava
+        mine.fresh = false;
+        const url = mine.wanted || (!news.url && last[mine.name]);
+        if (url) { webGo(url); return; }
+    }
+    renderWeb();
+}
+function printTarget() {
+    const pages = shell().pages();
+    for (const page of pages) { const step = page.painel.step(web.name); if (step) return {page, step, label:`Print no passo ${step.number}`}; }
+    const terminal = web.name !== 'geral' ? web.name : pages.map(p => p.painel.terminal()).find(Boolean);
+    return terminal ? {terminal, label:`Print no terminal ${terminal}`} : {label:'Copiar print'};
+}
+async function webPrinted(data) {
+    const target = printTarget(), blob = await (await fetch('data:image/jpeg;base64,' + data)).blob();
+    if (target.step) { target.page.painel.attach(target.step.id, blob); web.done = `Print anexado ao passo ${target.step.number}.`; }
+    else {  // a área de transferência só aceita PNG
+        const canvas = document.createElement('canvas'), picture = await createImageBitmap(blob);
+        canvas.width = picture.width; canvas.height = picture.height;
+        canvas.getContext('2d').drawImage(picture, 0, 0);
+        try { await navigator.clipboard.write([new ClipboardItem({'image/png':new Promise(done => canvas.toBlob(done))})]); web.done = 'Print copiado.'; }
+        catch { web.done = 'O navegador não deixou copiar o print.'; }
+    }
+    renderWeb();
+    const mine = web;
+    setTimeout(() => { if (mine.done) { mine.done = null; if (web === mine) renderWeb(); } }, 6000);
+}
+function renderWeb() {
+    if (!web) return;
+    const {state, name} = web, names = ['geral', ...terminals.map(t => t.name)];
+    if (!names.includes(name)) names.push(name);
+    const options = names.map(n => `<option value="${esc(n)}">${n === 'geral' ? 'Geral' : esc(terminalLabel(n))}</option>`).join('');
+    if (webEl('name').shown !== options) { webEl('name').shown = options; webEl('name').innerHTML = options; }
+    webEl('name').value = name;
+    if (document.activeElement !== webEl('url') && state.url !== undefined) webEl('url').value = state.url;
+    webEl('reload').textContent = state.loading ? '×' : '⟳';
+    webEl('reload').title = state.loading ? 'Parar' : 'Recarregar';
+    webEl('reload').dataset.web = state.loading ? 'stop' : 'reload';
+    webEl('agent').hidden = !web.agentOn;
+    webEl('print').textContent = printTarget().label;
+    webEl('print').disabled = !state.url || !!web.closed;
+    const outside = webEl('outside');
+    outside.hidden = !/^https?:/.test(state.url || '');
+    if (!outside.hidden) outside.href = state.url;
+    const notes = [];
+    if (web.lost) notes.push('<p class="web-note" role="status">Sem conexão com o painel; tentando de novo…</p>');
+    if (web.done) notes.push(`<p class="web-note" role="status">${esc(web.done)}</p>`);
+    if (state.notice && !web.closed) notes.push(`<p class="web-note" role="alert">${esc(state.notice)}</p>`);
+    if (state.popup) notes.push('<p class="web-note">Esta página abriu por cima da anterior.<button type="button" data-web="close_page">Fechar e voltar</button></p>');
+    if (name !== 'geral' && state.site && !state.own) {
+        if (state.released) notes.push(`<p class="web-note">O agente pode usar ${esc(state.site)}.<button type="button" data-web="deny">Tirar a liberação</button></p>`);
+        else if (!state.open_to_agent) notes.push(`<p class="web-note">Fora desta máquina: o agente não mexe em ${esc(state.site)}.<button type="button" data-web="allow">Liberar este site para o agente</button></p>`);
+    }
+    const dialog = state.dialog;
+    if (dialog) notes.push(`<form class="web-note" id="web-dialog"><strong>${esc(dialog.message || 'A página pede confirmação.')}</strong>${dialog.kind === 'prompt' ? `<input name="answer" aria-label="Resposta" value="${esc(dialog.default)}">` : ''}<button>OK</button>${dialog.kind === 'alert' ? '' : '<button type="button" data-web="cancel">Cancelar</button>'}</form>`);
+    setHtml('web-notes', web.closed ? '' : notes.join(''));
+    const list = webEl('options'), choices = state.select;
+    if (list.shown !== choices) {
+        list.shown = choices;
+        list.hidden = !choices;
+        if (choices) {
+            list.innerHTML = choices.options.map((o, i) => `<button type="button" role="option" data-option="${i}" aria-selected="${i === choices.chosen}" ${o.off ? 'disabled' : ''}>${esc(o.text) || '&nbsp;'}</button>`).join('');
+            const box = webEl('screen'), at = web.click || {x:0, y:0};
+            list.style.left = Math.max(0, Math.min(at.x - 20, box.clientWidth - list.offsetWidth - 4)) + 'px';
+            list.style.top = Math.max(0, Math.min(at.y + 12, box.clientHeight - list.offsetHeight - 4)) + 'px';
+            list.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'});
+        }
+    }
+    webEl('screen').style.cursor = state.cursor || '';
+    const empty = web.closed ? `<p role="alert">${esc(web.closed)}</p><button type="button" data-web="reopen">Abrir de novo</button>` : state.url === '' && !state.loading ? '<p>Digite um endereço aqui em cima.</p>' : '';
+    webEl('empty').hidden = !empty;
+    if (webEl('empty').shown !== empty) { webEl('empty').shown = empty; webEl('empty').innerHTML = empty; }
+}
+document.addEventListener('submit', e => {
+    if (e.target.id === 'web-form') {
+        e.preventDefault();
+        const url = webEl('url').value.trim();
+        if (!url) return;
+        webEl('url').blur();
+        if (web.closed) { web.wanted = url; web.closed = null; web.dial(); } else webGo(url);
+    } else if (e.target.id === 'web-dialog') {
+        e.preventDefault();
+        webSend({type:'dialog', accept:true, text:e.target.answer?.value ?? null});
+        webEl('keys').focus({preventScroll:true});
+    }
+});
+document.addEventListener('click', e => {
+    const option = web && e.target.closest('[data-option]'), action = web && e.target.closest('[data-web]')?.dataset.web;
+    if (option) { webSend({type:'choose', index:Number(option.dataset.option)}); webEl('keys').focus({preventScroll:true}); return; }
+    if (!action) return;
+    if (action === 'print') { const target = printTarget(); webSend({type:'print', terminal:target.terminal || null}); }
+    else if (action === 'allow' || action === 'deny') webSend({type:'allow', on:action === 'allow', site:web.state.site});
+    else if (action === 'cancel') webSend({type:'dialog', accept:false});
+    else if (action === 'reopen') { web.closed = null; web.dial(); renderWeb(); }
+    else webSend({type:action});
+});
+document.addEventListener('change', e => { if (e.target.id === 'web-name') location.hash = webHash(e.target.value); });
+// Mouse: a imagem tem o tamanho exato da área, então a posição na tela é a posição na página.
+const webMods = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+function webMouse(kind, e, extra) {
+    const r = webEl('screen').querySelector('canvas').getBoundingClientRect();
+    webSend({type:'mouse', kind, x:e.clientX - r.left, y:e.clientY - r.top, button:kind === 'move' || kind === 'wheel' ? 'none' : ['left', 'middle', 'right', 'back', 'forward'][e.button], buttons:e.buttons, mods:webMods(e), ...extra});
+}
+const onScreen = e => web && e.target.closest?.('#web-screen') && !e.target.closest('#web-options, #web-empty');
+let webClicks = {count:0, at:0, x:0, y:0};
+document.addEventListener('pointerdown', e => {
+    if (!onScreen(e)) return;
+    e.preventDefault();
+    webEl('keys').focus({preventScroll:true});
+    const r = webEl('screen').getBoundingClientRect(), again = e.timeStamp - webClicks.at < 400 && Math.hypot(e.clientX - webClicks.x, e.clientY - webClicks.y) < 5;
+    webClicks = {count:again ? webClicks.count % 3 + 1 : 1, at:e.timeStamp, x:e.clientX, y:e.clientY};
+    web.click = {x:e.clientX - r.left, y:e.clientY - r.top};
+    webEl('screen').setPointerCapture(e.pointerId);
+    webMouse('down', e, {clicks:webClicks.count});
+});
+document.addEventListener('pointerup', e => { if (onScreen(e)) webMouse('up', e, {clicks:webClicks.count}); });
+let webMove = null;
+document.addEventListener('pointermove', e => {
+    if (!onScreen(e)) return;
+    if (!webMove) requestAnimationFrame(() => { const last = webMove; webMove = null; if (web) webMouse('move', last); });  // um por quadro basta
+    webMove = e;
+});
+document.addEventListener('wheel', e => {
+    if (!onScreen(e)) return;
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 40 : 1;
+    webMouse('wheel', e, {dx:Math.max(-5000, Math.min(5000, e.deltaX * unit)), dy:Math.max(-5000, Math.min(5000, e.deltaY * unit))});
+}, {passive:false});
+document.addEventListener('contextmenu', e => { if (onScreen(e)) e.preventDefault(); });
+// Teclado: letra comum vai como tecla, para o site receber o evento; acento composto chega pronto pelo campo invisível.
+const onKeys = e => web && e.target.id === 'web-keys';
+const webTyped = new Set();  // teclas que foram para o site e ainda não subiram
+function webKey(kind, e, text = '') { webSend({type:'key', kind, key:e.key, code:e.code, number:e.keyCode, mods:text && e.getModifierState('AltGraph') ? 0 : webMods(e), text}); }
+document.addEventListener('keydown', e => {
+    if (!onKeys(e) || e.isComposing || e.key === 'Dead' || e.key === 'Process' || e.key === 'F12') return;
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, key = e.key.toLowerCase();
+    if (ctrl && key === 'v') return;  // cola pelo evento `paste`
+    if (e.key === 'F5' || ctrl && key === 'r') { e.preventDefault(); webSend({type:'reload', hard:e.shiftKey || e.ctrlKey && e.key === 'F5'}); return; }
+    if (ctrl && key === 'l') { e.preventDefault(); webEl('url').focus(); webEl('url').select(); return; }
+    if (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); webSend({type:e.key === 'ArrowLeft' ? 'back' : 'forward'}); return; }
+    if (ctrl && !e.shiftKey && (key === 'c' || key === 'x')) {
+        e.preventDefault();
+        webSend({type:'copy'});
+        if (key === 'x') for (const kind of ['down', 'up']) webSend({type:'key', kind, key:'Delete', code:'Delete', number:46, mods:0, text:''});
+        return;
+    }
+    const plain = e.key.length === 1 && (!e.ctrlKey && !e.altKey && !e.metaKey || e.getModifierState('AltGraph'));
+    e.preventDefault();
+    webTyped.add(e.code);
+    webKey('down', e, plain ? e.key : e.key === 'Enter' ? '\r' : '');
+});
+document.addEventListener('keyup', e => { if (onKeys(e) && webTyped.delete(e.code)) webKey('up', e); });
+const webText = () => { const field = webEl('keys'); if (field.value) webSend({type:'text', text:field.value}); field.value = ''; };
+document.addEventListener('input', e => { if (onKeys(e) && !e.isComposing) webText(); });
+document.addEventListener('compositionend', e => { if (onKeys(e)) webText(); });
+document.addEventListener('paste', e => {
+    if (!onKeys(e)) return;
+    e.preventDefault();
+    webSend({type:'text', text:e.clipboardData.getData('text/plain')});
+});
+// Divisões, como no VS Code. Cada uma é o próprio painel num iframe (/?divisao=1#testes): os módulos já se guiam pelo endereço.
+// O arranjo é uma árvore: {id, hash} na ponta; {dir:'row'|'col', at, a, b} divide, com `at` de 0 a 1.
+const inPane = location.search === '?divisao=1' && parent !== globalThis;
+const PANES_MAX = 4, PANE_MIN = 220, BAR = 6, NARROW = 900;
+const leaves = node => !node ? [] : node.id ? [node] : [...leaves(node.a), ...leaves(node.b)];
+const splitLeaf = (node, id, dir, before, leaf) => node.id
+    ? node.id !== id ? node : {dir, at:.5, a:before ? leaf : node, b:before ? node : leaf}
+    : {...node, a:splitLeaf(node.a, id, dir, before, leaf), b:splitLeaf(node.b, id, dir, before, leaf)};
+function dropLeaf(node, id) {
+    if (node.id) return node.id === id ? null : node;
+    const a = dropLeaf(node.a, id), b = dropLeaf(node.b, id);
+    return a && b ? {...node, a, b} : a || b;
+}
+// Onde fica cada divisão e cada divisória numa área; os números são pixels.
+function boxes(node, x, y, w, h, out = {panes:[], bars:[]}) {
+    if (node.id) { out.panes.push({leaf:node, x, y, w, h}); return out; }
+    const row = node.dir === 'row', size = (row ? w : h) - BAR, min = Math.min(PANE_MIN, size / 2);
+    const first = Math.round(Math.max(min, Math.min(size - min, size * node.at)));
+    boxes(node.a, x, y, row ? first : w, row ? h : first, out);
+    out.bars.push({node, start:row ? x : y, size, x:row ? x + first : x, y:row ? y : y + first, w:row ? BAR : w, h:row ? h : BAR});
+    boxes(node.b, row ? x + first + BAR : x, row ? y : y + first + BAR, row ? size - first : w, row ? h : size - first, out);
+    return out;
+}
+// Arranjo salvo: só entra o que ainda faz sentido; id novo, porque os iframes também são.
+let paneSeq = 0;
+const newLeaf = hash => ({id:'d' + ++paneSeq, hash});
+function readLayout(node) {
+    if (typeof node?.hash === 'string') return /^#[\w%.~!*'()/:-]*$/.test(node.hash) ? newLeaf(node.hash) : null;
+    if (!node || !['row', 'col'].includes(node.dir)) return null;
+    const a = readLayout(node.a), b = readLayout(node.b);
+    return a && b ? {dir:node.dir, at:node.at > 0 && node.at < 1 ? node.at : .5, a, b} : a || b;
+}
+let layout = null;  // null: uma página só
+let activePane = null;
+let zoomed = null;  // divisão ampliada
+const panesBox = document.getElementById('panes');
+const paneOf = id => [...panesBox.children].find(el => el.dataset.pane === id);
+const paneWindow = id => { const w = paneOf(id)?.querySelector('iframe').contentWindow; return w?.painel ? w : null; };
+const carry = {drafts:{}, shots:{}, failOpen:null};  // o que estava sendo escrito numa página que saiu da tela
+const busy = () => [drafts, carry.drafts].some(d => Object.values(d).some(Boolean)) || [shots, carry.shots].some(s => Object.values(s).some(list => list.length))
+    || leaves(layout).some(leaf => paneWindow(leaf.id)?.painel.busy());
+function collectDrafts(from) {
+    const mine = from.painel.written();
+    Object.assign(carry.drafts, mine.drafts);
+    Object.assign(carry.shots, mine.shots);
+    carry.failOpen = mine.failOpen || carry.failOpen;
+}
+// Entrega a uma divisão só o que é do módulo dela: a primeira a carregar pode ser outra. O resto espera em `carry`.
+function handDrafts(to) {
+    const module = to === globalThis ? null : to.location.hash.split('/')[0], give = {drafts:{}, shots:{}, failOpen:null};
+    for (const [id, text] of Object.entries(carry.drafts)) if (!module || module === (id.startsWith('step:') ? '#testes' : '#planos')) { give.drafts[id] = text; delete carry.drafts[id]; }
+    if (!module || module === '#testes') { give.shots = carry.shots; give.failOpen = carry.failOpen; carry.shots = {}; carry.failOpen = null; }
+    to.painel.adopt(give);
+}
+const ICONS = {
+    row:['Dividir ao lado', '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/>'],
+    col:['Dividir embaixo', '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 12h18"/>'],
+    zoom:['Ampliar ou voltar ao tamanho', '<path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6"/>'],
+    close:['Fechar divisão', '<path d="M6 6l12 12M18 6L6 18"/>']};
+function paneTitle(hash) {
+    const [module, name] = hash.slice(1).split('/');
+    const label = {'visao-geral':'Visão geral', planos:'Aprovações', testes:'Testes', terminal:'Terminal', navegador:'Navegador', sessoes:'Sessões', historico:'Histórico', memoria:'Memória', personalizacao:'Personalização'}[module] || 'Visão geral';
+    return label + (name && module !== 'planos' ? ' · ' + (name === 'geral' ? 'Geral' : terminalLabel(decodeURIComponent(name))) : '');
+}
+function makePane(leaf) {
+    const el = document.createElement('div');
+    el.className = 'pane';
+    el.dataset.pane = leaf.id;
+    el.innerHTML = `<div class="pane-head" draggable="true"><strong></strong>${Object.entries(ICONS).map(([k, [label, path]]) => `<button type="button" data-pane-do="${k}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg></button>`).join('')}</div><iframe allow="clipboard-read; clipboard-write"></iframe>`;
+    const frame = el.querySelector('iframe');
+    frame.addEventListener('load', () => {
+        const win = paneWindow(leaf.id);
+        if (!win) return;
+        const seen = () => { if (leaves(layout).some(l => l.id === leaf.id)) painel.sync(); };
+        win.addEventListener('hashchange', () => { handDrafts(win); seen(); });
+        win.document.addEventListener('pointerdown', () => { document.getElementById('split-menu').open = false; }, true);
+        for (const type of ['pointerdown', 'focusin']) win.document.addEventListener(type, () => activate(leaf.id), true);
+        handDrafts(win);
+        seen();
+    });
+    frame.src = '/?divisao=1' + leaf.hash;
+    panesBox.append(el);
+}
+function activate(id) { if (id !== activePane) { activePane = id; if (zoomed) zoomed = id; placePanes(); } }
+// Só muda tamanho e posição: mexer no lugar do iframe dentro da página recarregaria o que está nele.
+function placePanes() {
+    if (!layout) return;
+    const area = panesBox.getBoundingClientRect();
+    const current = leaves(layout);
+    if (!current.some(l => l.id === activePane)) activePane = current[0].id;
+    if (!current.some(l => l.id === zoomed)) zoomed = null;
+    const alone = zoomed || (area.width < NARROW ? activePane : null);
+    for (const el of panesBox.querySelectorAll('.pane')) if (!current.some(l => l.id === el.dataset.pane)) {
+        if (paneWindow(el.dataset.pane)) collectDrafts(paneWindow(el.dataset.pane));
+        el.remove();
+    }
+    const {panes, bars} = boxes(layout, 0, 0, area.width, area.height);
+    for (const {leaf, ...at} of panes) {
+        if (!paneOf(leaf.id)) makePane(leaf);
+        const el = paneOf(leaf.id), title = el.querySelector('strong');
+        const r = alone === leaf.id ? {x:0, y:0, w:area.width, h:area.height} : at;
+        Object.assign(el.style, {left:r.x + 'px', top:r.y + 'px', width:r.w + 'px', height:r.h + 'px'});
+        el.classList.toggle('active', leaf.id === activePane);
+        el.classList.toggle('off', !!alone && alone !== leaf.id);
+        el.querySelectorAll('[data-pane-do=row],[data-pane-do=col]').forEach(b => { b.disabled = current.length >= PANES_MAX; });
+        if (title.textContent !== paneTitle(leaf.hash)) title.textContent = el.querySelector('iframe').title = paneTitle(leaf.hash);
+    }
+    const old = [...panesBox.querySelectorAll('.pane-bar')];
+    bars.forEach((bar, i) => {
+        const el = old[i] || panesBox.appendChild(Object.assign(document.createElement('div'), {tabIndex:0}));
+        el.className = `pane-bar ${bar.node.dir}${el.classList.contains('moving') ? ' moving' : ''}`;
+        el.setAttribute('role', 'separator');
+        el.setAttribute('aria-label', 'Divisória: arraste ou use as setas');
+        el.setAttribute('aria-orientation', bar.node.dir === 'row' ? 'vertical' : 'horizontal');
+        el.bar = bar;
+        el.hidden = !!alone;
+        Object.assign(el.style, {left:bar.x + 'px', top:bar.y + 'px', width:bar.w + 'px', height:bar.h + 'px'});
+    });
+    old.slice(bars.length).forEach(el => el.remove());
+    save('layout', {tree:layout, active:current.findIndex(l => l.id === activePane)});
+    const module = current.find(l => l.id === activePane).hash.slice(1).split('/')[0];
+    document.querySelectorAll('nav a').forEach(a => a.getAttribute('href') === '#' + module ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+}
+// Troca o arranjo. Sem divisão nenhuma, ou com uma só, volta a página comum.
+function setLayout(tree, active) {
+    const single = !tree || tree.id;
+    if (single && !layout) return;
+    if (!single && !layout) {
+        collectDrafts(globalThis);
+        for (const box of [drafts, shots]) for (const key of Object.keys(box)) delete box[key];
+        failOpen = null;
+        history.replaceState(null, '', location.pathname);  // o endereço agora é de cada divisão
+        leaveModules();
+    }
+    layout = single ? null : tree;
+    if (active) activePane = active;
+    document.body.classList.toggle('split-on', !single);
+    panesBox.hidden = single;
+    if (!single) { placePanes(); return; }
+    for (const el of panesBox.querySelectorAll('.pane')) if (paneWindow(el.dataset.pane)) collectDrafts(paneWindow(el.dataset.pane));
+    panesBox.replaceChildren();
+    zoomed = null;
+    save('layout', null);
+    handDrafts(globalThis);
+    history.replaceState(null, '', tree?.hash || '#visao-geral');
+    showTab();
+}
+const here = () => layout || newLeaf(location.hash || '#visao-geral');
+function showIn(id, hash) {  // troca o que uma divisão mostra
+    const leaf = leaves(layout).find(l => l.id === id), win = paneWindow(id);
+    leaf.hash = hash;
+    if (win) win.location.hash = hash; else paneOf(id).querySelector('iframe').src = '/?divisao=1' + hash;
+    activePane = id;
+    if (zoomed) zoomed = id;
+    placePanes();
+}
+// Mostra na divisão que já está nesse módulo; false quando não há nenhuma.
+function reuse(hash) {
+    const current = leaves(layout), module = hash.split('/')[0];
+    const same = layout && (current.find(l => l.hash.split('/').slice(0, 2).join('/') === hash.split('/').slice(0, 2).join('/')) || current.find(l => l.hash.split('/')[0] === module));
+    if (same) showIn(same.id, hash);
+    return !!same;
+}
+// Abre um módulo ao lado de quem pediu; se ele já estiver em alguma divisão, usa essa.
+function beside(hash, from) {
+    if (reuse(hash)) return;
+    const tree = here(), current = leaves(tree);
+    const origin = current.find(l => paneWindow(l.id) === from) || current.find(l => l.id === activePane) || current[0];
+    if (current.length >= PANES_MAX) { showIn(current.filter(l => l !== origin).at(-1).id, hash); return; }
+    const leaf = newLeaf(hash);
+    const box = layout && paneOf(origin.id).getBoundingClientRect();
+    setLayout(splitLeaf(tree, origin.id, box && box.width < 700 && box.height > 500 ? 'col' : 'row', false, leaf), leaf.id);
+}
+const shell = () => inPane ? parent.painel : globalThis.painel;
+globalThis.painel = {
+    pages:() => [globalThis, ...leaves(layout).map(l => paneWindow(l.id)).filter(Boolean)],
+    // Passo de teste na tela que recebe o print: o que está com "Deu errado" aberto; senão, o do agente deste navegador; senão, o único.
+    step(name) {
+        if (location.hash !== '#testes' || !steps.length) return null;
+        const st = steps.find(s => s.id === failOpen) || steps.find(s => stepAgent(s.log_key)?.terminal === name) || (steps.length === 1 ? steps[0] : null);
+        return st && {id:st.id, number:st.step};
+    },
+    attach(id, blob) { failOpen = id; addShots(id, [new File([blob], 'print.jpg', {type:'image/jpeg'})]); },
+    terminal:() => view?.name || null,
+    sync() {
+        for (const leaf of leaves(layout)) leaf.hash = paneWindow(leaf.id)?.location.hash || leaf.hash;
+        placePanes();
+    },
+    busy, written:() => ({drafts, shots, failOpen}), beside, reuse,
+    adopt(from) {
+        for (const [id, text] of Object.entries(from.drafts)) drafts[id] ||= text;
+        for (const [id, list] of Object.entries(from.shots)) if (!shots[id]?.length) shots[id] = list;
+        failOpen ||= from.failOpen;
+        if (Object.keys(from.drafts).length || Object.keys(from.shots).length || from.failOpen) { renderPlans(); renderSteps(); }
+    },
+};
+document.addEventListener('click', e => {
+    const menu = document.getElementById('split-menu');
+    const preset = e.target.closest('[data-layout]');
+    if (menu && !e.target.closest('summary')) menu.open = false;
+    if (preset) {
+        const [left, right] = preset.dataset.layout.split(' ');
+        if (!left) { setLayout(leaves(layout).find(l => l.id === activePane)); return; }
+        const only = terminals.length === 1 ? '/' + encodeURIComponent(terminals[0].name) : '';
+        const pair = [left, right].map(m => newLeaf('#' + m + (m === 'terminal' || (m === 'navegador' && left === 'terminal') ? only : '')));
+        if (layout) setLayout(null);  // guarda o que estava sendo escrito e recomeça
+        setLayout({dir:'row', at:.5, a:pair[0], b:pair[1]}, pair[0].id);
+        return;
+    }
+    const tab = layout && e.target.closest('.tabs a');
+    if (tab && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        const hash = tab.getAttribute('href'), alone = zoomed || panesBox.clientWidth < NARROW;
+        const there = alone && leaves(layout).find(l => l.hash.split('/')[0] === hash);  // só uma aparece: a aba leva até a que já existe
+        if (there) activate(there.id); else showIn(activePane, hash);
+        return;
+    }
+    const button = e.target.closest('[data-pane-do]'), id = e.target.closest('.pane')?.dataset.pane;
+    if (!id) return;
+    const action = button?.dataset.paneDo;
+    if (action === 'close') setLayout(dropLeaf(layout, id));
+    else if (action === 'zoom') { zoomed = zoomed ? null : id; activePane = id; placePanes(); }
+    else if (action) {
+        const leaf = newLeaf(leaves(layout).find(l => l.id === id).hash);
+        setLayout(splitLeaf(layout, id, action, false, leaf), leaf.id);
+    } else activate(id);
+});
+// Divisória: arrastar ou setas.
+function moveBar(el, at) { el.bar.node.at = Math.max(.05, Math.min(.95, at)); placePanes(); }
+document.addEventListener('pointerdown', e => {
+    const el = e.target.closest?.('.pane-bar');
+    if (!el) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('moving');
+    document.body.classList.add('moving-bar');
+    const area = panesBox.getBoundingClientRect();
+    el.onpointermove = m => moveBar(el, ((el.bar.node.dir === 'row' ? m.clientX - area.left : m.clientY - area.top) - el.bar.start) / el.bar.size);
+    el.onlostpointercapture = () => { el.onpointermove = null; el.classList.remove('moving'); document.body.classList.remove('moving-bar'); };
+});
+document.addEventListener('keydown', e => {
+    const el = e.target.closest?.('.pane-bar'), step = {ArrowLeft:-.02, ArrowUp:-.02, ArrowRight:.02, ArrowDown:.02}[e.key];
+    if (el && step) { e.preventDefault(); moveBar(el, el.bar.node.at + step); }
+});
+// Arrastar uma aba (ou o título de uma divisão) para uma borda abre daquele lado; no centro, troca o conteúdo.
+let dragging = null;  // {hash} de uma aba ou {id} de uma divisão
+function dropPlace(x, y) {
+    const area = (layout ? panesBox : document.querySelector('main')).getBoundingClientRect();
+    const spots = layout ? [...panesBox.querySelectorAll('.pane:not(.off)')].map(el => ({id:el.dataset.pane, r:el.getBoundingClientRect()})) : [{id:null, r:{left:area.left, top:area.top, width:area.width, height:innerHeight - area.top}}];
+    const spot = spots.find(({r}) => x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height);
+    if (!spot) return null;
+    const {r} = spot, fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+    const [near, side] = [[fx, 'left'], [1 - fx, 'right'], [fy, 'top'], [1 - fy, 'bottom']].sort((a, b) => a[0] - b[0])[0];
+    const full = dragging.hash && leaves(layout).length >= PANES_MAX;
+    const zone = near > .3 || full ? 'center' : side;
+    const half = {left:[0, 0, .5, 1], right:[.5, 0, .5, 1], top:[0, 0, 1, .5], bottom:[0, .5, 1, .5], center:[0, 0, 1, 1]}[zone];
+    return {id:spot.id, zone, x:r.left + r.width * half[0], y:r.top + r.height * half[1], w:r.width * half[2], h:r.height * half[3]};
+}
+function dropAt(place) {
+    const tree = here(), target = place.id || tree.id, side = ['left', 'right'].includes(place.zone) ? 'row' : 'col', before = ['left', 'top'].includes(place.zone);
+    if (dragging.hash) {
+        if (place.zone === 'center') { if (layout) showIn(target, dragging.hash); else location.hash = dragging.hash; return; }
+        const leaf = newLeaf(dragging.hash);
+        setLayout(splitLeaf(tree, target, side, before, leaf), leaf.id);
+    } else if (dragging.id !== target) {
+        const moved = leaves(tree).find(l => l.id === dragging.id), other = leaves(tree).find(l => l.id === target);
+        const swap = node => node.id ? node === moved ? other : node === other ? moved : node : {...node, a:swap(node.a), b:swap(node.b)};
+        setLayout(place.zone === 'center' ? swap(tree) : splitLeaf(dropLeaf(tree, moved.id), target, side, before, moved), moved.id);
+    }
+}
+document.addEventListener('dragstart', e => {
+    const tab = e.target.closest?.('.tabs a'), head = e.target.closest?.('.pane-head');
+    if (!tab && !head) return;
+    dragging = tab ? {hash:tab.getAttribute('href')} : {id:head.parentElement.dataset.pane};
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', '');  // sem dado, o Firefox não começa o arrasto
+    setTimeout(() => {  // mexer na tela dentro do dragstart cancela o arrasto no Chrome
+        const area = document.querySelector('.topbar').getBoundingClientRect(), cover = document.getElementById('drop');
+        if (dragging) { cover.hidden = false; cover.firstElementChild.hidden = true; cover.style.inset = `${area.bottom}px 0 0 0`; }
+    });
+});
+document.addEventListener('dragend', () => { dragging = null; document.getElementById('drop').hidden = true; });
+document.addEventListener('dragover', e => {
+    const cover = e.target.closest?.('#drop');
+    if (!dragging || !cover) return;
+    const place = dropPlace(e.clientX, e.clientY), mark = cover.firstElementChild;
+    mark.hidden = !place;
+    if (!place) return;
+    e.preventDefault();
+    Object.assign(mark.style, {left:place.x + 'px', top:place.y - cover.getBoundingClientRect().top + 'px', width:place.w + 'px', height:place.h + 'px'});
+});
+document.addEventListener('drop', e => {
+    if (!dragging || !e.target.closest?.('#drop')) return;
+    e.preventDefault();
+    const place = dropPlace(e.clientX, e.clientY);
+    if (place) dropAt(place);
+});
+addEventListener('resize', placePanes);
+// O que outra divisão (ou janela) salvou vale aqui também; sem isto a última a gravar desfaz a outra.
+addEventListener('storage', e => {
+    if (e.key === 'painel:hidden') { hidden.clear(); load('hidden', []).forEach(k => hidden.add(k)); }
+    else if (e.key === 'painel:details') { open.clear(); load('details', []).forEach(k => open.add(k)); }
+    else if (e.key === 'painel:text') { look = readLook(); showLook(); return; }
+    else if (e.key === 'painel:wallpaper') { wall = readWall(); showWallpaper(); return; }
+    else if (e.key === 'painel:filters') { filters = load('filters', filters); showFilters(); }
+    else return;
+    if (latest) render(latest);
+});
+// Textos: fonte, cor e tamanho. A cor é guardada por tema, porque uma cor boa no escuro some no claro.
+const darkTheme = globalThis.matchMedia?.('(prefers-color-scheme:dark)');
+const theme = () => darkTheme?.matches ? 'dark' : 'light';
+function readLook() {
+    const {font, size, dark, light} = load('text', {}), color = c => /^#[0-9a-f]{6}$/i.test(c) ? c : null;
+    return {font:typeof font === 'string' && /^[^"\\;{}<>]{1,80}$/.test(font) ? font : '', size:Number.isFinite(size) ? Math.max(80, Math.min(150, size)) : 100, dark:color(dark), light:color(light)};
+}
+let look = readLook();
+function contrast(a, b) {
+    const light = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+    const [high, low] = [light(a), light(b)].sort((x, y) => y - x);
+    return (high + .05) / (low + .05);
+}
+function setLook(change) { look = {...look, ...change}; save('text', look); showLook(); }
+function showLook() {
+    const root = document.documentElement;
+    if (!root) return;
+    const color = look[theme()], put = (name, value) => value ? root.style.setProperty(name, value) : root.style.removeProperty(name);
+    put('--font', look.font && `"${look.font}", system-ui, sans-serif`);
+    put('--fs', look.size !== 100 && String(look.size / 100));
+    put('--ink', color);
+    put('--muted', color && `color-mix(in srgb, ${color} 78%, var(--bg))`);  // texto secundário: a mesma cor, mais apagada
+    const font = document.getElementById('text-font'), css = getComputedStyle(root);
+    if (look.font && ![...font.options].some(o => o.value === look.font)) font.add(new Option(look.font, look.font));
+    font.value = look.font;
+    document.getElementById('text-color').value = color || css.getPropertyValue('--ink').trim();
+    document.getElementById('text-theme').textContent = theme() === 'dark' ? 'tema escuro' : 'tema claro';
+    document.getElementById('text-size').value = look.size;
+    document.getElementById('text-size-out').textContent = look.size + '%';
+    document.getElementById('text-warning').textContent = color && contrast(color, css.getPropertyValue('--bg').trim()) < 6 ? 'Essa cor tem pouco contraste com o fundo; os textos menores podem ficar difíceis de ler.' : '';
+}
+darkTheme?.addEventListener('change', showLook);
+let fontsAsked = false;
+async function loadFonts() {  // só quando a aba abre
+    if (fontsAsked) return;
+    fontsAsked = true;
+    try {
+        const names = await (await fetch('/fontes')).json(), select = document.getElementById('text-font');
+        select.replaceChildren(select.options[0], ...names.map(name => Object.assign(new Option(name, name), {style:`font-family:"${name}"`})));
+        showLook();
+    } catch { fontsAsked = false; }
+}
+document.addEventListener('input', e => {
+    if (e.target.id === 'text-size') setLook({size:Number(e.target.value)});
+    else if (e.target.id === 'text-color') setLook({[theme()]:e.target.value});
+});
+document.addEventListener('change', e => { if (e.target.id === 'text-font') setLook({font:e.target.value}); });
+document.addEventListener('change', e => { if (e.target.id === 'wall-glass') setWall({glass:e.target.checked}); });
+document.addEventListener('click', e => { if (e.target.closest('#text-reset')) setLook({font:'', size:100, dark:null, light:null}); });
+// Papel de parede. A galeria é do servidor; a escolha e os controles são deste navegador.
+const WALL_BYTES = 60 * 1024 * 1024;  // o mesmo limite do fundos.py
+function readWall() {
+    const {id, video, soft, clear, glass} = load('wallpaper', {}), within = (n, max, base) => Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : base;
+    return {id:/^[0-9a-f]{16}$/.test(id) ? id : null, video:video === true, soft:within(soft, 90, 30), clear:within(clear, 60, 15), glass:glass === true};
+}
+let wall = readWall();
+let wallpapers = null;  // null até o servidor dizer; enquanto isso vale o que foi salvo, para não piscar
+let wallEnding = null;  // fundo com o primeiro clique em apagar
+let wallNote = '';
+let wallUrl = null;
+const stillOnly = globalThis.matchMedia?.('(prefers-reduced-motion:reduce)').matches;
+function setWall(change) { wall = {...wall, ...change}; save('wallpaper', wall); showWallpaper(); }
+function showWallpaper() {
+    setHtml('wall-gallery', (wallpapers || []).map((w, i) => `<span class="wall"><button type="button" class="pick" data-wall="${esc(w.id)}" aria-pressed="${w.id === wall.id}" aria-label="Usar o fundo ${i + 1}"><img src="/fundos/${esc(w.id)}.mini" alt="" loading="lazy"></button><button type="button" class="end" data-wall-end="${esc(w.id)}" aria-label="${wallEnding === w.id ? 'Confirmar: apagar' : 'Apagar'} o fundo ${i + 1}">${wallEnding === w.id ? 'Apagar?' : '×'}</button></span>`).join(''));
+    setHtml('wall-note', esc(wallNote));
+    for (const key of ['soft', 'clear']) { document.getElementById('wall-' + key).value = wall[key]; document.getElementById(`wall-${key}-out`).textContent = wall[key] + '%'; }
+    const chosen = wallpapers ? wallpapers.find(w => w.id === wall.id) : wall.id && wall;
+    document.getElementById('wall-glass').checked = wall.glass;
+    if (!document.body) return;
+    document.body.classList.toggle('has-wallpaper', !!chosen);
+    document.body.classList.toggle('glass', wall.glass);
+    document.body.style.setProperty('--panel', 100 - wall.clear + '%');
+    document.body.style.setProperty('--soft', wall.soft / 100);
+    if (!inPane) drawWallpaper(chosen || null);
+}
+async function drawWallpaper(chosen) {
+    const box = document.getElementById('wallpaper'), id = chosen?.id || null;
+    if (box.shown === id) return;
+    box.shown = id;
+    box.hidden = !id;
+    if (!id) { box.replaceChildren(); if (wallUrl) URL.revokeObjectURL(wallUrl); wallUrl = null; return; }
+    const src = '/fundos/' + id, old = wallUrl;
+    let el, url = null;
+    try {
+        if (chosen.video || stillOnly) {  // vídeo toca da memória: o servidor não entrega em pedaços
+            const answer = await fetch(src);
+            if (!answer.ok) throw 0;
+            const blob = await answer.blob();
+            if (chosen.video) {
+                url = URL.createObjectURL(blob);
+                el = Object.assign(document.createElement('video'), {muted:true, loop:true, playsInline:true, autoplay:!stillOnly, src:url});
+            } else {
+                const first = await createImageBitmap(blob);
+                el = Object.assign(document.createElement('canvas'), {width:first.width, height:first.height});
+                el.getContext('2d').drawImage(first, 0, 0);
+            }
+        } else {
+            el = Object.assign(new Image(), {src, alt:''});
+            await el.decode();
+        }
+    } catch {
+        if (box.shown === id) { box.shown = undefined; wallNote = 'Não deu para abrir esse fundo.'; setHtml('wall-note', esc(wallNote)); }
+        return;
+    }
+    if (box.shown !== id) { if (url) URL.revokeObjectURL(url); return; }  // outro foi escolhido enquanto este carregava
+    box.replaceChildren(el);
+    wallUrl = url;
+    if (old) URL.revokeObjectURL(old);
+}
+// Primeiro quadro, pequeno: a galeria não toca vários GIFs, e o servidor não precisa saber abrir imagem.
+async function miniature(file) {
+    let picture, width, height, url;
+    if (file.type.startsWith('video/')) {
+        url = URL.createObjectURL(file);
+        picture = Object.assign(document.createElement('video'), {muted:true, preload:'auto', src:url});
+        await new Promise((done, fail) => { picture.onloadeddata = done; picture.onerror = fail; setTimeout(fail, 15000); });
+        [width, height] = [picture.videoWidth, picture.videoHeight];
+    } else {
+        picture = await createImageBitmap(file);
+        ({width, height} = picture);
+    }
+    const canvas = Object.assign(document.createElement('canvas'), {width:320, height:180}), scale = Math.max(320 / width, 180 / height);
+    canvas.getContext('2d').drawImage(picture, (320 - width * scale) / 2, (180 - height * scale) / 2, width * scale, height * scale);
+    if (url) URL.revokeObjectURL(url);
+    return canvas.toDataURL('image/jpeg', .8).split(',')[1];
+}
+function askWallpaper(request, file) {
+    return new Promise((done, fail) => {
+        const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/fundo');
+        ws.onopen = () => { ws.send(JSON.stringify(request)); if (file) ws.send(file); };
+        ws.onmessage = e => { const answer = JSON.parse(e.data); ws.onclose = null; ws.close(); answer.error ? fail(new Error(answer.error)) : done(answer.id); };
+        ws.onclose = () => fail(new Error('O painel não respondeu. Tente de novo.'));
+    });
+}
+async function sendWallpaper(file) {
+    const button = document.getElementById('wall-send'), say = text => { wallNote = text; showWallpaper(); };
+    if (!/^(image\/(png|jpeg|webp|gif)|video\/(mp4|webm))$/.test(file.type)) { say('Use PNG, JPEG, WebP, GIF, MP4 ou WebM.'); return; }
+    if (file.size > WALL_BYTES) { say('O arquivo passa de 60 MB.'); return; }
+    button.disabled = true;
+    say('Enviando…');
+    try {
+        const mini = await miniature(file).catch(() => { throw new Error('Não deu para abrir esse arquivo.'); });
+        const id = await askWallpaper({op:'save', mini}, file), video = file.type.startsWith('video/');
+        if (!wallpapers?.some(w => w.id === id)) wallpapers = [{id, video}, ...(wallpapers || [])];
+        wallNote = '';
+        setWall({id, video});
+    } catch (error) { say(error.message); }
+    button.disabled = false;
+}
+document.addEventListener('click', e => {
+    if (e.target.closest('#wall-send')) { document.getElementById('wall-file').click(); return; }
+    const end = e.target.closest('[data-wall-end]')?.dataset.wallEnd || null, pick = e.target.closest('[data-wall]');
+    if (end && end === wallEnding) {
+        wallEnding = null;
+        askWallpaper({op:'delete', id:end}).then(() => {
+            wallpapers = wallpapers.filter(w => w.id !== end);
+            wallNote = '';
+            if (wall.id === end) setWall({id:null, video:false}); else showWallpaper();
+        }, error => { wallNote = error.message; showWallpaper(); });
+        return;
+    }
+    if (end || wallEnding) { wallEnding = end; showWallpaper(); }  // clicar em outro lugar desiste
+    if (pick) { wallNote = ''; setWall({id:pick.dataset.wall || null, video:!!wallpapers?.find(w => w.id === pick.dataset.wall)?.video}); }
+});
+document.addEventListener('change', e => { if (e.target.id === 'wall-file' && e.target.files[0]) { sendWallpaper(e.target.files[0]); e.target.value = ''; } });
+document.addEventListener('input', e => { const key = {'wall-soft':'soft', 'wall-clear':'clear'}[e.target.id]; if (key) setWall({[key]:Number(e.target.value)}); });
+const TABS = ['visao-geral', 'terminal', 'navegador', 'sessoes', 'planos', 'testes', 'historico', 'memoria', 'personalizacao'];
+const leaveModules = () => { leaveTerminal(); leaveWeb(); document.body?.classList.remove('in-terminal', 'in-web'); };  // sem as classes, a tela cheia não fica por cima das divisões
+function showTab() {
+    if (layout) {  // com a tela dividida, um endereço digitado ou vindo de um aviso vai para a divisão certa
+        const hash = location.hash;
+        if (!hash) return;
+        history.replaceState(null, '', location.pathname);
+        const module = hash.split('/')[0];
+        showIn((leaves(layout).find(l => l.hash === hash) || leaves(layout).find(l => l.hash.split('/')[0] === module))?.id || activePane, hash);
+        return;
+    }
+    const [name, planId, address] = location.hash.slice(1).split('/');
+    const tab = TABS.includes(name) ? name : 'visao-geral';
+    const nextPlan = tab === 'planos' && planId ? decodeURIComponent(planId) : null;
+    if (tab !== 'planos') planGone = false;  // o aviso vale só até sair da página de planos
+    if (nextPlan !== openPlan || tab === 'planos') {
+        if (nextPlan) planGone = false;  // abrir outro plano tira o aviso do anterior
+        openPlan = nextPlan;
+        renderPlans();
+    }
+    if (tab === 'testes') renderSteps();
+    if (tab === 'personalizacao') loadFonts();
+    const inTerminal = tab === 'terminal' && planId ? decodeURIComponent(planId) : null;
+    document.body?.classList.toggle('in-terminal', !!inTerminal);
+    document.getElementById('terminal-home').hidden = !!inTerminal;
+    document.getElementById('terminal-view').hidden = !inTerminal;
+    document.querySelectorAll('[data-tab]').forEach(el => { el.hidden = !el.dataset.tab.split(' ').includes(tab); });
+    document.querySelectorAll('nav a').forEach(a => a.getAttribute('href') === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    scrollTo(0, 0);
+    if (inTerminal && !layout) enterTerminal(inTerminal); else leaveTerminal();  // por último: o terminal mede a área já visível
+    renderTerminals();
+    document.body?.classList.toggle('in-web', tab === 'navegador');
+    if (tab === 'navegador') enterWeb(decodeURIComponent(planId || 'geral'), address && decodeURIComponent(address)); else leaveWeb();
+}
+addEventListener('hashchange', showTab);
+if (inPane) document.body.classList.add('in-pane');
+showWallpaper();
+showLook();
+const saved = inPane ? null : load('layout', null), savedTree = saved && readLayout(saved.tree);
+if (savedTree && !savedTree.id) {
+    const wanted = location.hash;
+    setLayout(savedTree, leaves(savedTree)[saved.active]?.id);
+    if (wanted) { history.replaceState(null, '', wanted); showTab(); }
+} else showTab();
+connect();
+
+</script>
+</body>
+</html>

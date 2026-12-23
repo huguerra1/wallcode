@@ -1,0 +1,13 @@
+# Ambiente Python
+.venv/
+__pycache__/
+*.pyc
+
+# Dados locais gerados pelo painel (histórico, uso e cota de cada máquina)
+history.json
+claude-usage.json
+*.tmp
+.kiro-quota/
+*.log
+
+.DS_Store

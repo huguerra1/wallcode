@@ -1,0 +1,244 @@
+diff --git a/docs/specs/11-abrir-direto.md b/docs/specs/11-abrir-direto.md
+new file mode 100644
+index 0000000..77aee01
+--- /dev/null
++++ b/docs/specs/11-abrir-direto.md
+@@ -0,0 +1,26 @@
++# Spec 11: Abrir direto
++
++Status: implementada em 23/12/2026
++
++## Objetivo
++
++Outro programa (ex.: um painel, um atalho do sistema) abre o devtator já na pasta e com o comando que ele escolheu.
++
++## Como fica
++
++```sh
++devtator --abrir ~/projetos/loja --com 'codex --yolo'
++```
++
++- A busca e a primeira vez não aparecem: a sessão abre na hora. Dentro dela nada muda.
++- O comando segue a regra da opção `harness`: roda com `sh -c`, e aliases não funcionam.
++- Os dois argumentos andam juntos. Faltando um, ou com uma pasta que não existe, o devtator avisa e sai com erro.
++- `~/.config/devtator/config.toml` vale para o resto (tema, diff) e não é alterado.
++- O código de saída é o do comando, como na sessão aberta pela busca.
++
++## Critérios de aceite
++
++- [x] Abre na pasta pedida, com o comando pedido, sem passar pela busca (`cargo test --test abrir_direto`).
++- [x] Pasta que não existe e argumento faltando saem com erro claro.
++- [x] Sem os argumentos, tudo continua como era.
++- [x] Fechar o terminal encerra sem quebrar: antes o processo abortava (SIGABRT) ao escrever num terminal que não existe mais, e o Ubuntu acusava um programa travado (`cargo test --test terminal_fechado`).
+diff --git a/docs/visao.md b/docs/visao.md
+index 5f4e3a9..2fa20dd 100644
+--- a/docs/visao.md
++++ b/docs/visao.md
+@@ -24,6 +24,7 @@ Referências: VS Code, Claude Code, Orca e Plannotator.
+ 7. **Header que identifica o projeto**: cor por projeto e branch. Ver `specs/07-header.md`.
+ 8. **Terminal na sessão**: um shell na pasta do projeto, ao lado do harness. Ver `specs/08-terminal.md`.
+ 9. **Publicação** (atual): README, instalação com uma linha e versões no GitHub. Ver `specs/09-publicacao.md`.
++11. **Abrir direto**: outro programa escolhe a pasta e o comando, e a busca não aparece. Ver `specs/11-abrir-direto.md`.
+ 
+ ## Depois (ideias, sem compromisso)
+ 
+diff --git a/src/main.rs b/src/main.rs
+index 7acf6a1..9da8b31 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -221,7 +221,8 @@ fn main() -> ExitCode {
+     match real_main() {
+         Ok(code) => code,
+         Err(e) => {
+-            eprintln!("devtator: {e}");
++            // sem `eprintln!`: se o terminal fechou, ele quebra ao escrever e o sistema acusa um programa travado
++            let _ = writeln!(io::stderr(), "devtator: {e}");
+             ExitCode::FAILURE
+         }
+     }
+@@ -237,6 +238,7 @@ fn real_main() -> io::Result<ExitCode> {
+     if has(usage::FLAG) {
+         return usage::print().map(|()| ExitCode::SUCCESS);
+     }
++    let direct = direct(&args).map_err(io::Error::other)?;
+     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+         return Err(io::Error::other("devtator precisa rodar num terminal"));
+     }
+@@ -250,18 +252,31 @@ fn real_main() -> io::Result<ExitCode> {
+ 
+     // guarda o título da janela, para devolver ao sair
+     send(&format!("{}\x1b]2;devtator\x07", session::TITLE_SAVE));
+-    let result = open(&mut app);
++    let result = open(&mut app, direct);
+     send(session::TITLE_BACK);
+     result
+ }
+ 
++/// `--abrir <pasta> --com <comando>`: outro programa já escolheu, então a busca não aparece.
++fn direct(args: &[String]) -> Result<Option<(PathBuf, String)>, String> {
++    let value = |flag: &str| args.iter().position(|a| a == flag).map(|i| args.get(i + 1).map_or("", |v| v.trim()));
++    match (value("--abrir"), value("--com")) {
++        (None, None) => Ok(None),
++        (Some(dir), Some(cmd)) if !dir.is_empty() && !cmd.is_empty() => match config::resolve_dir(dir) {
++            Some(path) => Ok(Some((path, cmd.to_string()))),
++            None => Err(format!("a pasta {dir} não existe")),
++        },
++        _ => Err("use --abrir <pasta> junto com --com <comando>".into()),
++    }
++}
++
+ /// Manda uma sequência direto para o terminal.
+ fn send(sequence: &str) {
+     let mut out = io::stdout();
+     let _ = out.write_all(sequence.as_bytes()).and_then(|()| out.flush());
+ }
+ 
+-fn open(app: &mut App) -> io::Result<ExitCode> {
++fn open(app: &mut App, direct: Option<(PathBuf, String)>) -> io::Result<ExitCode> {
+     let mut terminal = ratatui::init();
+     // se algo quebrar, o terminal volta para o shell como estava. Na thread do diff não: a sessão continua
+     let restore = std::panic::take_hook();
+@@ -274,9 +289,15 @@ fn open(app: &mut App) -> io::Result<ExitCode> {
+             std::process::exit(101);
+         }
+     }));
+-    let chosen = app.run(&mut terminal);
++    let chosen = match direct {
++        Some(choice) => Ok(Some(choice)),
++        None => app.run(&mut terminal),
++    };
+     send(MOUSE_OFF);
+-    ratatui::restore();
++    // sem o `restore` e sem o `drop` do ratatui: os dois usam `eprintln!`, com o mesmo problema do `main`
++    let _ = terminal.show_cursor();
++    let _ = ratatui::try_restore();
++    std::mem::forget(terminal);
+     match chosen? {
+         Some((dir, cmd)) => session::run(app, &dir, &cmd).map(ExitCode::from),
+         None => Ok(ExitCode::SUCCESS),
+diff --git a/src/session.rs b/src/session.rs
+index 2e5da3b..472a86d 100644
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -467,7 +467,11 @@ pub fn run(app: &mut App, dir: &Path, cmd: &str) -> io::Result<u8> {
+     // e o que o layout calculou com o tamanho de antes cairia fora da tela
+     let viewport = Viewport::Fixed(Rect::new(0, 0, size.0, size.1));
+     let backend = CrosstermBackend::new(BufWriter::with_capacity(1 << 16, io::stdout()));
+-    let result = Terminal::with_options(backend, TerminalOptions { viewport }).and_then(|mut out| session.run(&mut out));
++    let result = Terminal::with_options(backend, TerminalOptions { viewport }).and_then(|out| {
++        // sem o `drop` dele, que quebra se o terminal fechou (ver `open` no main). Quem devolve o cursor é o `leave`
++        let mut out = std::mem::ManuallyDrop::new(out);
++        session.run(&mut out)
++    });
+     session.leave()?;
+     // o que o harness deixou na tela normal fica no terminal depois de sair, com o histórico.
+     // Ex.: a conversa do Codex, ou o erro de um comando que não abriu
+diff --git a/tests/abrir_direto.rs b/tests/abrir_direto.rs
+new file mode 100644
+index 0000000..e1b5e02
+--- /dev/null
++++ b/tests/abrir_direto.rs
+@@ -0,0 +1,69 @@
++//! `--abrir <pasta> --com <comando>` pula a busca. Ver `docs/specs/11-abrir-direto.md`.
++
++use std::fs::{self, File};
++use std::io::Read;
++use std::os::fd::{FromRawFd, OwnedFd};
++use std::os::unix::process::CommandExt;
++use std::path::PathBuf;
++use std::process::Command;
++
++fn temp(name: &str) -> PathBuf {
++    let tmp = std::env::temp_dir().join(format!("devtator-direto-{name}-{}", std::process::id()));
++    fs::create_dir_all(tmp.join("minha loja")).unwrap();
++    fs::canonicalize(tmp).unwrap()
++}
++
++/// Sem nenhuma config e sem nenhuma tecla: o comando roda na pasta, e o código de saída é o dele.
++#[test]
++fn abre_na_pasta_com_o_comando() {
++    let tmp = temp("abre");
++    let dir = tmp.join("minha loja");
++    let (mut master, mut slave) = (0, 0);
++    let size = libc::winsize { ws_row: 40, ws_col: 140, ws_xpixel: 0, ws_ypixel: 0 };
++    // SAFETY: os ponteiros são de variáveis locais e os fds devolvidos são só nossos.
++    let (mut tty, slave) = unsafe {
++        assert_eq!(libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &size), 0);
++        libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
++        (File::from_raw_fd(master), OwnedFd::from_raw_fd(slave))
++    };
++    let mut command = Command::new(env!("CARGO_BIN_EXE_devtator"));
++    command.arg("--abrir").arg(&dir).args(["--com", "pwd > saida; echo \"$DEVTATOR\" >> saida; exit 7"]);
++    command.env("XDG_CONFIG_HOME", &tmp).env("TERM", "xterm-256color").current_dir(&tmp);
++    command.stdin(slave.try_clone().unwrap()).stdout(slave.try_clone().unwrap()).stderr(slave);
++    // SAFETY: só chamadas permitidas entre o fork e o exec.
++    unsafe {
++        command.pre_exec(|| {
++            libc::setsid();
++            libc::ioctl(0, libc::TIOCSCTTY, 0);
++            Ok(())
++        });
++    }
++    let mut child = command.spawn().unwrap();
++    drop(command); // solta a nossa ponta do terminal
++    let reader = std::thread::spawn(move || while matches!(tty.read(&mut [0; 4096]), Ok(n) if n > 0) {});
++    assert_eq!(child.wait().unwrap().code(), Some(7));
++    reader.join().unwrap();
++    let saida = fs::read_to_string(dir.join("saida")).unwrap();
++    assert_eq!(saida, format!("{}\n{}\n", dir.display(), env!("CARGO_PKG_VERSION")));
++    assert!(!tmp.join("devtator/config.toml").exists(), "gravou uma config sem ninguém pedir");
++    fs::remove_dir_all(&tmp).unwrap();
++}
++
++#[test]
++fn recusa_pedido_incompleto() {
++    let tmp = temp("recusa");
++    let (dir, missing) = (tmp.display().to_string(), tmp.join("nao-existe").display().to_string());
++    for (args, message) in [
++        (vec!["--abrir", missing.as_str(), "--com", "cat"], "não existe"),
++        (vec!["--abrir", dir.as_str()], "--com <comando>"),
++        (vec!["--com", "cat"], "--abrir <pasta>"),
++        (vec!["--abrir", dir.as_str(), "--com"], "--com <comando>"),
++        (vec!["--abrir", dir.as_str(), "--com", " "], "--com <comando>"),
++    ] {
++        let out = Command::new(env!("CARGO_BIN_EXE_devtator")).args(&args).output().unwrap();
++        let error = String::from_utf8_lossy(&out.stderr).into_owned();
++        assert_eq!(out.status.code(), Some(1), "{args:?}: {error}");
++        assert!(error.contains(message), "{args:?}: {error}");
++    }
++    fs::remove_dir_all(&tmp).unwrap();
++}
+diff --git a/tests/terminal_fechado.rs b/tests/terminal_fechado.rs
+index b329e69..3e774d5 100644
+--- a/tests/terminal_fechado.rs
++++ b/tests/terminal_fechado.rs
+@@ -10,7 +10,7 @@
+ use std::fs::{self, File};
+ use std::io::{Read, Write};
+ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+-use std::os::unix::process::CommandExt;
++use std::os::unix::process::{CommandExt, ExitStatusExt};
+ use std::path::PathBuf;
+ use std::process::{Child, Command};
+ use std::time::{Duration, Instant};
+@@ -86,14 +86,18 @@ fn closes(name: &str, keys: &[&[u8]], sighup: bool) {
+     let (tty, mut child, tmp) = open(name, keys, sighup);
+     drop(tty);
+     let start = Instant::now();
+-    while child.try_wait().unwrap().is_none() {
++    let status = loop {
++        if let Some(status) = child.try_wait().unwrap() {
++            break status;
++        }
+         if start.elapsed() > Duration::from_secs(5) {
+             child.kill().unwrap();
+             child.wait().unwrap();
+             panic!("{name}: continuou rodando com o terminal fechado");
+         }
+         std::thread::sleep(Duration::from_millis(10));
+-    }
++    };
++    assert_ne!(status.signal(), Some(libc::SIGABRT), "{name}: quebrou ao sair");
+     fs::remove_dir_all(&tmp).unwrap();
+ }
+ 

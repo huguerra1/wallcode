@@ -1,0 +1,10 @@
+[Unit]
+Description=Painel local dos agentes (http://127.0.0.1:8787)
+
+[Service]
+ExecStart=%h/tools/wallcode/.venv/bin/python -I %h/tools/wallcode/painel.py
+WorkingDirectory=%h/tools/wallcode
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
