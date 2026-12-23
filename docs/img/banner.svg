@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" role="img" aria-label="Wallcode: todos os seus agentes de código numa parede só">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1036"/><stop offset=".5" stop-color="#101a3c"/><stop offset="1" stop-color="#06302f"/></linearGradient>
+    <radialGradient id="a"><stop offset="0" stop-color="#ff5096" stop-opacity=".75"/><stop offset="1" stop-color="#ff5096" stop-opacity="0"/></radialGradient>
+    <radialGradient id="b"><stop offset="0" stop-color="#3c8cff" stop-opacity=".7"/><stop offset="1" stop-color="#3c8cff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="c"><stop offset="0" stop-color="#00c8be" stop-opacity=".6"/><stop offset="1" stop-color="#00c8be" stop-opacity="0"/></radialGradient>
+    <clipPath id="r"><rect width="1280" height="400" rx="28"/></clipPath>
+    <style>
+      text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:#fff}
+      .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px}
+      .g{fill:#fff;fill-opacity:.09;stroke:#fff;stroke-opacity:.28}
+      .on{animation:p 1.6s ease-in-out infinite}
+      @keyframes p{50%{opacity:.25}}
+      @media (prefers-reduced-motion:reduce){.on{animation:none}}
+    </style>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="1280" height="400" fill="url(#bg)"/>
+    <circle cx="160" cy="40" r="330" fill="url(#a)"/><circle cx="1130" cy="60" r="360" fill="url(#b)"/><circle cx="560" cy="430" r="330" fill="url(#c)"/>
+    <text x="72" y="176" font-size="92" font-weight="800" letter-spacing="-3">Wallcode</text>
+    <text x="76" y="226" font-size="25" fill-opacity=".9">Todos os seus agentes de código numa parede só.</text>
+    <text x="76" y="262" font-size="19" fill-opacity=".68">Você pediu ajuda da IA. Agora gerencia uma equipe.</text>
+    <g transform="translate(720 62)">
+      <rect class="g" width="488" height="62" rx="18"/><circle class="on" cx="30" cy="31" r="7" fill="#86efac"/><text class="m" x="52" y="36">claude   corrigindo o checkout</text>
+      <rect class="g" y="74" width="488" height="62" rx="18"/><circle class="on" cx="30" cy="105" r="7" fill="#86efac"/><text class="m" x="52" y="110">codex    refatorando o troco</text>
+      <rect class="g" y="148" width="488" height="62" rx="18"/><circle cx="30" cy="179" r="7" fill="#fcd34d"/><text class="m" x="52" y="184">gemini   esperando você há 20 min</text>
+      <rect class="g" y="222" width="488" height="62" rx="18"/><circle cx="30" cy="253" r="7" fill="#bfdbfe"/><text class="m" x="52" y="258">kiro     terminou. ninguém viu.</text>
+    </g>
+  </g>
+</svg>

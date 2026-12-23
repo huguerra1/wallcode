@@ -1,0 +1,117 @@
+# Os módulos
+
+Python com biblioteca padrão e `websockets`, mais uma página em HTML, CSS e JavaScript puros. Para ver como as peças conversam, leia
+[arquitetura.md](arquitetura.md).
+
+## Mapa rápido
+
+| Quero mexer em… | Arquivo |
+| --- | --- |
+| Como um agente é encontrado e lido | `painel.py` |
+| O que conta como trabalhando ou parado | `dashboard.py` |
+| Qualquer coisa que aparece na tela | `index.html` |
+| Abrir, listar ou encerrar terminal | `terminal.py` |
+| O navegador e o que o agente pode fazer nele | `navegador.py` |
+| Planos e testes do Claude Code | `plan_hook.py` |
+| Documentos `.md` para aprovar | `doc_hook.py` |
+| Testes do Codex e do Gemini | `painel_mcp.py` |
+| Papéis de parede | `fundos.py` |
+| Limite do plano do Claude | `statusline.py` |
+
+## Servidor
+
+### `painel.py`
+O coração, e também o fígado. Coleta os dados, serve a página e recebe as conexões.
+
+- `collect()` roda a cada 5 segundos e junta os agentes. Cada um tem a sua função: `codex_agents`, `claude_agents`, `kiro_agents` e
+  `agy_agents`.
+- `usage()` roda a cada minuto e calcula consumo e limites.
+- `http_response()` decide o que cada endereço entrega e quem pode conectar.
+- `websocket()` leva cada conexão à função dela.
+- `decide()` recebe a sua resposta para planos, documentos e passos.
+
+**Para acrescentar um agente:** escreva uma função `<agente>_agents(procs, now)` que devolva uma linha por sessão, chame-a em
+`collect()` e crie um teste em `test_painel.py`.
+
+### `dashboard.py`
+Regras puras, sem ler processo nem abrir conexão. `decorate()` calcula status, tempo e motivo. A classe `History` guarda as tarefas
+terminadas em `history.json`.
+
+### `terminal.py`
+Abre o devtator dentro de um tmux separado (`-L painel`), lista as sessões, renomeia, encerra e liga cada uma à página. Os comandos
+que podem ser abertos saem da lista `AGENTS`. A página manda só o identificador.
+
+### `navegador.py`
+Controla o Chrome sem janela por pipe, sem abrir porta.
+
+- `Chrome` cuida do processo, e `Tab` é o navegador de um terminal.
+- `Tab.guard()` decide se o agente pode agir no site aberto. Toda ação dele passa por aqui.
+- A thread que lê o Chrome nunca espera resposta: usa `post`, não `call`. Trocar isso trava o navegador.
+
+### `fundos.py`
+Salva, lista, entrega e apaga papéis de parede. Confere o tipo pelos bytes do arquivo, porque extensão qualquer um escreve.
+
+## Ligação com os agentes
+
+### `plan_hook.py`
+Hook `PermissionRequest` do Claude Code. Manda ao painel o plano (`ExitPlanMode`) e o passo de teste (`AskUserQuestion`) e devolve a
+sua resposta. Qualquer falha deixa a pergunta no terminal.
+
+### `doc_hook.py`
+Hook `Stop` do Claude Code. Encontra os `.md` que a sessão gerou e espera em segundo plano. No **Pedir ajuste**, acorda o Claude com
+o comentário.
+
+### `painel_mcp.py`
+Servidor MCP por stdio, com dois papéis:
+
+- **Normal:** oferece `painel_passo`, para o Codex e o Gemini mandarem passos de teste.
+- **Com `PAINEL_TERMINAL`:** oferece as ferramentas `navegador_*` ao agente aberto pelo Wallcode, e só elas.
+
+### `statusline.py`
+Status line do Claude Code. Recebe o uso do plano e grava em `claude-usage.json`, que o painel lê.
+
+## Página
+
+### `index.html`
+A interface inteira: HTML, CSS e JavaScript num arquivo só. Sim, de propósito. Não há build: salvou, a página recarrega.
+
+- `receive()` recebe o estado, e `render()` desenha.
+- `showTab()` troca de aba pelo endereço (`#terminal`, `#testes`).
+- `setLayout()` e `placePanes()` cuidam das divisões. Cada divisão é a própria página num iframe.
+- `esc()` limpa todo texto que vem de fora. Texto de agente nunca vira HTML direto.
+
+### `static/`
+O xterm.js, que desenha o terminal, com versão fixa e a licença dele.
+
+## Apoio
+
+| Arquivo | Para que serve |
+| --- | --- |
+| `dev` | Comando que abre o devtator no mesmo tmux do Wallcode |
+| `tmux.conf` | Configuração desse tmux, sem afetar os seus outros |
+| `wallcode.service` | Serviço do systemd |
+| `extras/devtator-wallcode.patch` | O que o devtator precisa para abrir direto numa pasta |
+| `AGENTS.md` | Regras de código para pessoas e agentes |
+
+## Testes
+
+| Arquivo | O que cobre |
+| --- | --- |
+| `test_painel.py`, `test_dashboard.py` | Coleta, consumo, status e histórico |
+| `test_websocket.py` | Conexão com a página |
+| `test_plan.py`, `test_steps.py`, `test_doc.py` | Planos, passos e documentos |
+| `test_terminal.py`, `test_navegador.py`, `test_fundos.py` | Terminal, navegador e papéis de parede |
+| `test_client.cjs` | O JavaScript da página, sem navegador |
+| `test_browser.py` | A interface no Chrome, com dados falsos |
+
+Os testes usam pastas temporárias, nunca os seus registros reais.
+
+## Variáveis de ambiente
+
+| Variável | Para que serve |
+| --- | --- |
+| `PAINEL_AGENTE` | Nome do agente no MCP: `Codex` ou `Gemini` |
+| `PAINEL_ESPERA` | Segundos que `painel_passo` espera. Padrão: 3000 |
+| `PAINEL_MEMORIA_PREFIXO` | Regex do prefixo a esconder no nome dos projetos da aba Memória |
+| `PAINEL_PLANO_URL`, `PAINEL_PASSO_URL`, `PAINEL_DOCUMENTO_URL`, `PAINEL_NAVEGADOR_URL` | Endereços do painel, para testes |
+| `PAINEL_TERMINAL` | Preenchida pelo próprio Wallcode |
