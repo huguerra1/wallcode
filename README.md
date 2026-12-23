@@ -52,6 +52,8 @@ python3 -m venv .venv
 .venv/bin/python painel.py
 ```
 
+No Ubuntu e no Debian, se o `venv` reclamar, rode antes `sudo apt install python3-venv`.
+
 Abra **http://127.0.0.1:8787**. As sessões que já estavam abertas aparecem sozinhas.
 
 Isso liga o acompanhamento. Aprovações, testes guiados e terminal precisam de mais alguns passos, em

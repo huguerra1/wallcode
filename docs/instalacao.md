@@ -21,6 +21,8 @@ python3 -m venv .venv
 .venv/bin/python painel.py
 ```
 
+No Ubuntu e no Debian, o `venv` vem num pacote separado: `sudo apt install python3-venv`.
+
 Abra http://127.0.0.1:8787. Os exemplos abaixo usam `~/tools/wallcode`; se clonou em outra pasta, troque o caminho.
 
 Para receber avisos no desktop, tenha o `notify-send` instalado (pacote `libnotify-bin` no Ubuntu e no Debian).
@@ -184,6 +186,7 @@ Categories=Development;
 
 | Sintoma | O que conferir |
 | --- | --- |
+| `ensurepip is not available` ao criar o venv | `sudo apt install python3-venv`, apague a pasta `.venv` e crie de novo |
 | A página não abre | `systemctl --user status wallcode` e se a porta 8787 está livre |
 | O plano aparece só no terminal | Uma página do Wallcode precisa estar aberta. Depois de mudar o hook, abra outra sessão do Claude |
 | O passo de teste fica no terminal | O `header` e as três opções precisam ter o formato exato |
