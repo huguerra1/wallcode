@@ -17,6 +17,7 @@ Python com biblioteca padrão e `websockets`, mais uma página em HTML, CSS e Ja
 | Testes do Codex e do Gemini | `painel_mcp.py` |
 | Papéis de parede | `fundos.py` |
 | Limite do plano do Claude | `statusline.py` |
+| O que só existe no Windows | `wsl.py` e `windows/` |
 
 ## Servidor
 
@@ -50,6 +51,10 @@ Controla o Chrome sem janela por pipe, sem abrir porta.
 
 ### `fundos.py`
 Salva, lista, entrega e apaga papéis de parede. Confere o tipo pelos bytes do arquivo, porque extensão qualquer um escreve.
+
+### `wsl.py`
+Sabe se o painel está dentro do WSL e guarda a chave que libera o Chrome do Windows. Também lista as fontes do Windows e acha a pasta do
+seu usuário e os processos do Claude de lá, para o painel mostrar as sessões, o histórico e a memória. No Linux, fica quieto. O porquê da chave está em [seguranca.md](seguranca.md#no-windows).
 
 ## Ligação com os agentes
 
@@ -90,6 +95,8 @@ O xterm.js, que desenha o terminal, com versão fixa e a licença dele.
 | `dev` | Comando que abre o devtator no mesmo tmux do Wallcode |
 | `tmux.conf` | Configuração desse tmux, sem afetar os seus outros |
 | `wallcode.service` | Serviço do systemd |
+| `windows/instalar` | Cria o ícone do Windows, na Área de Trabalho e no menu Iniciar |
+| `windows/abrir` | O que o ícone executa: abre o Chrome do Windows e segura o WSL ligado enquanto houver página ou terminal |
 | `extras/devtator-wallcode.patch` | O que o devtator precisa para abrir direto numa pasta |
 | `AGENTS.md` | Regras de código para pessoas e agentes |
 
@@ -101,6 +108,7 @@ O xterm.js, que desenha o terminal, com versão fixa e a licença dele.
 | `test_websocket.py` | Conexão com a página |
 | `test_plan.py`, `test_steps.py`, `test_doc.py` | Planos, passos e documentos |
 | `test_terminal.py`, `test_navegador.py`, `test_fundos.py` | Terminal, navegador e papéis de parede |
+| `test_wsl.py` | O acesso pelo Windows, os avisos, o print colado e o ícone |
 | `test_client.cjs` | O JavaScript da página, sem navegador |
 | `test_browser.py` | A interface no Chrome, com dados falsos |
 
@@ -115,3 +123,4 @@ Os testes usam pastas temporárias, nunca os seus registros reais.
 | `PAINEL_MEMORIA_PREFIXO` | Regex do prefixo a esconder no nome dos projetos da aba Memória |
 | `PAINEL_PLANO_URL`, `PAINEL_PASSO_URL`, `PAINEL_DOCUMENTO_URL`, `PAINEL_NAVEGADOR_URL` | Endereços do painel, para testes |
 | `PAINEL_TERMINAL` | Preenchida pelo próprio Wallcode |
+| `PAINEL_ENDERECO`, `PAINEL_CHROME`, `PAINEL_PAUSA` | Endereço, navegador e intervalo do `windows/abrir`, para testes |

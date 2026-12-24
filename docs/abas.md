@@ -35,6 +35,8 @@ A configuração está em [instalacao.md](instalacao.md).
 
 Nenhuma dessas consultas chama modelo.
 
+No Windows, é aqui que aparece **Ligar avisos**. Clicar num aviso leva à aba certa. Eles funcionam com a janela aberta ou minimizada.
+
 ## Aprovações
 
 ![Um plano aberto para aprovar](img/aprovacoes.jpg)
@@ -98,7 +100,8 @@ Escolha a pasta e o agente e clique em **Abrir**. A sessão inteira aparece na p
 - **Abas:** os outros terminais ficam em cima do atual. Um clique troca, sem voltar para a lista.
 - **Sair da página não encerra a sessão.** Ela também sobrevive ao reinício do Wallcode.
 - **Título:** é o primeiro pedido da sessão. **Renomear** troca; deixar vazio volta ao original.
-- **Abrir janela:** mostra a mesma sessão numa janela do sistema.
+- **Abrir janela:** mostra a mesma sessão numa janela só dela.
+- **Copiar de dentro do agente** também chega à sua área de transferência.
 - **Encerrar:** pede um segundo clique, porque o primeiro às vezes é raiva.
 - **Retomar no painel**, no Histórico, reabre uma conversa do Claude ou do Codex.
 - **`dev`**, digitado em qualquer terminal, abre uma sessão que a página também controla.
@@ -110,7 +113,7 @@ e use **Retomar**.
 | --- | --- |
 | Shift+Enter | Quebra a linha |
 | Ctrl+C | Copia, se houver seleção. Senão, interrompe |
-| Ctrl+V | Cola texto ou print |
+| Ctrl+V | Cola texto ou print. No Windows, o print vira um arquivo, e o caminho dele é colado: até 4 por vez, de 4 MB |
 | F3 / F4 | Mostra o diff / um shell ao lado (devtator) |
 | Shift + botão direito | Menu do navegador, em vez do menu do tmux |
 
@@ -148,16 +151,20 @@ Dá para filtrar por projeto e por agente, ocultar cartões e abrir os detalhes 
 | aguardando você | Terminou a resposta ou fez uma pergunta |
 | sem atividade recente | A tarefa está aberta, mas nada acontece há mais de 5 minutos |
 
+No WSL, aparecem também as sessões do Claude abertas no próprio Windows, só para leitura. As dos outros agentes, não.
+
 ## Histórico
 
 Tarefas terminadas nos últimos 7 dias, com duração e resumo. É a prova de que alguém trabalhou hoje.
 
 **Retomar no painel** reabre conversas do Claude e do Codex no Terminal.
 
+No WSL, entram também as conversas do Claude do Windows. Para continuar uma delas, use `claude --resume` lá: ela não existe no WSL.
+
 ## Memória
 
 Mostra as últimas conversas, anotações e revisões gravadas pelo ai-memory. Sem ele instalado, a aba avisa e o resto do Wallcode
-funciona igual.
+funciona igual. No WSL, vale também o ai-memory instalado no Windows.
 
 ## Personalização
 

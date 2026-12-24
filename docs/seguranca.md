@@ -22,16 +22,17 @@ antes de compartilhar a tela.
 | O quê | Onde | Por quanto tempo |
 | --- | --- | --- |
 | Histórico, com texto de pedidos | `history.json` | 7 dias, até 300 tarefas |
-| Prints do "Deu errado" | `~/.cache/wallcode/prints/` | Apagados quando chega um novo, se tiverem mais de 24 horas |
+| Prints do "Deu errado" e os colados no terminal pelo Windows | `~/.cache/wallcode/prints/` | Apagados quando chega um novo, se tiverem mais de 24 horas |
 | Logins do Navegador | `~/.cache/wallcode/navegador/` | Até você apagar |
 | Papéis de parede | `~/.local/share/wallcode/fundos/` | Até você apagar |
+| Chave do ícone do Windows | `~/.local/share/wallcode/chave` | Até você apagar |
 
 O `.gitignore` deixa `history.json` e `claude-usage.json` fora do git.
 
 ## Quem consegue conectar
 
 - **Outro site no seu navegador:** recusado pelo cabeçalho `Origin`.
-- **Terminal, Navegador e papéis de parede:** só a página do Wallcode, aberta pelo mesmo usuário do Linux.
+- **Terminal, Navegador e papéis de parede:** só a página do Wallcode, aberta pelo mesmo usuário do Linux ou, no Windows, pelo ícone.
 - **Planos, documentos e passos:** aceitam programas da máquina, porque é assim que os hooks chegam. Um programa local pode aprovar um
   plano.
 - **Outro usuário da mesma máquina:** não abre os terminais, mas consegue ler o estado do painel, com o texto dos pedidos. Evite usar
@@ -39,9 +40,28 @@ O `.gitignore` deixa `history.json` e `claude-usage.json` fora do git.
 
 Um programa que já roda com o seu usuário tem o mesmo acesso que você. O Wallcode não protege contra ele.
 
+## No Windows
+
+O WSL entrega toda conexão do Windows como se fosse do root. O usuário do Linux, então, não prova quem abriu a página. Quem prova é o
+ícone:
+
+1. Ele roda dentro do WSL, com o seu usuário, e pede ao painel uma entrada, que serve uma vez e vale 2 minutos.
+2. O Chrome do Windows abre com essa entrada, e o painel a troca por um cookie com a chave. Ele vale 1 ano, naquele navegador.
+3. Sem o cookie, qualquer navegador, programa ou usuário do Windows é recusado no Terminal, no Navegador e nos papéis de parede.
+
+- **Para cortar o acesso,** apague `~/.local/share/wallcode/chave` e rode `systemctl --user restart wallcode`. O próximo clique no ícone
+  cria outra chave.
+- **O painel lê também o Claude do Windows:** as conversas e os registros de sessão em `%UserProfile%\.claude`, e o ai-memory, sem mudar
+  nada lá. O texto desses pedidos aparece na página e entra no `history.json`.
+- **Ler o estado e aprovar planos** continua aberto a programas da máquina. No WSL, isso inclui os do Windows, de qualquer usuário.
+- **O navegador não separa cookies por porta.** Outro servidor aberto em `127.0.0.1` recebe a chave junto. Abra os seus projetos por
+  `localhost`, que não recebe.
+- **Não rode o painel como root no WSL.** Toda conexão do Windows passaria por sua, sem o ícone.
+
 ## Terminal
 
 - A página manda só um identificador, e o comando sai de uma lista fixa em `terminal.py`.
+- **Copiar:** um programa no terminal pode pôr texto na sua área de transferência, como em outros terminais. Ler o que está nela, não.
 - **Sem pedir permissão** usa a opção de cada CLI que dispensa confirmações. O agente passa a agir sem perguntar.
 - **Aprovar e seguir**, em documentos, digita no terminal da sessão. Se o foco estiver num shell, o texto vai para o shell. Por isso,
   caracteres especiais do nome do arquivo são trocados.

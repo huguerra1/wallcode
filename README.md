@@ -2,7 +2,7 @@
 
 <p align="center">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white">
-  <img alt="Só Linux" src="https://img.shields.io/badge/linux-only-fcc624?logo=linux&logoColor=black">
+  <img alt="Linux e Windows com WSL" src="https://img.shields.io/badge/linux-%2B%20Windows%20%28WSL%29-fcc624?logo=linux&logoColor=black">
   <img alt="Uma dependência" src="https://img.shields.io/badge/depend%C3%AAncias%20Python-1-16a34a">
   <img alt="Zero frameworks" src="https://img.shields.io/badge/frameworks-0-7c3aed">
   <a href="LICENSE"><img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-0ea5e9"></a>
@@ -42,7 +42,7 @@ Funciona com **Claude Code**, **Codex**, **Gemini** (`agy`) e **Kiro**.
 
 ## 🚀 Comece em 1 minuto
 
-Precisa de Linux, Python 3.10 ou mais novo e pelo menos um agente para vigiar.
+Precisa de Linux ou Windows com WSL 2, Python 3.10 ou mais novo e pelo menos um agente para vigiar.
 
 ```bash
 git clone https://github.com/huguerra1/wallcode.git ~/tools/wallcode
@@ -55,6 +55,8 @@ python3 -m venv .venv
 No Ubuntu e no Debian, se o `venv` reclamar, rode antes `sudo apt install python3-venv`.
 
 Abra **http://127.0.0.1:8787**. As sessões que já estavam abertas aparecem sozinhas.
+
+No Windows, rode isso dentro do WSL e depois [crie o ícone](docs/instalacao.md#7-windows): a janela é do Chrome do próprio Windows.
 
 Isso liga o acompanhamento. Aprovações, testes guiados e terminal precisam de mais alguns passos, em
 [Instalação completa](docs/instalacao.md).
@@ -111,7 +113,8 @@ ao próprio fornecedor continua igual. Veja [Segurança](docs/seguranca.md).
 Não. As consultas de limite não chamam modelo.
 
 **Funciona no Windows ou no Mac?**
-Não. Ele lê `/proc`, usa systemd e tem opiniões fortes sobre isso.
+No Windows, sim, com WSL: o painel fica no Linux, e a janela, no Windows. No Mac, não. Ele lê `/proc`, usa systemd e tem opiniões
+fortes sobre isso.
 
 **Dá para usar com um agente só?**
 Dá. Fica com menos cara de central da NASA, mas dá.
@@ -125,7 +128,7 @@ Infelizmente não. Mas agora você vê na hora.
 ## 🧪 Testes
 
 ```bash
-.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc
+.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl
 node test_client.cjs
 .venv/bin/python test_browser.py
 ```

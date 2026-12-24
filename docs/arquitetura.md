@@ -100,14 +100,41 @@ flowchart LR
 
 O tmux roda num escopo próprio do systemd. Por isso, reiniciar o Wallcode não derruba os seus agentes.
 
+## A janela no Windows
+
+O painel e os agentes ficam no WSL. A janela é do Chrome do Windows, e quem apresenta um ao outro é o ícone.
+
+```mermaid
+sequenceDiagram
+    participant I as Ícone do Windows
+    participant A as windows/abrir, no WSL
+    participant P as painel.py
+    participant C as Chrome do Windows
+    I->>A: abre com o seu usuário do Linux
+    A->>P: /entrada
+    P-->>A: entrada de uso único
+    A->>C: abre a janela com a entrada
+    C->>P: /entrar
+    P-->>C: cookie com a chave
+    C->>P: /terminal, com o cookie
+    loop enquanto houver página ou terminal aberto
+        A->>A: segura o WSL ligado
+    end
+```
+
+Os avisos vão pela mesma conexão da página, que os mostra pelo Chrome. Um print colado no terminal vira arquivo, e o caminho dele é
+colado no lugar.
+
 ## Conexões
 
 | Endereço | Quem usa | Quem pode |
 | --- | --- | --- |
 | `/ws` | Página | Página do Wallcode e programas locais |
 | `/plano`, `/passo`, `/documento` | Hooks e MCP | Página do Wallcode e programas locais |
-| `/terminal`, `/navegador`, `/fundo` | Página | Só a página do Wallcode, aberta pelo mesmo usuário do Linux |
+| `/terminal`, `/navegador`, `/fundo` | Página | Só a página do Wallcode, aberta pelo mesmo usuário do Linux ou pelo ícone do Windows |
 | `/agente-navegador` | `painel_mcp.py` | Só programa do mesmo usuário |
+| `/entrada` | `windows/abrir` | Só programa do mesmo usuário, e só no WSL |
+| `/entrar` | Chrome do Windows | Quem trouxer uma entrada ainda não usada |
 
 Os motivos estão em [seguranca.md](seguranca.md).
 
@@ -117,9 +144,10 @@ Os motivos estão em [seguranca.md](seguranca.md).
 | --- | --- |
 | Histórico | `history.json`, na pasta do projeto |
 | Uso do Claude | `claude-usage.json`, na pasta do projeto |
-| Prints dos testes | `~/.cache/wallcode/prints/`, por 24 horas |
+| Prints dos testes e os colados no terminal pelo Windows | `~/.cache/wallcode/prints/`, por 24 horas |
 | Perfil do Navegador, com os logins | `~/.cache/wallcode/navegador/` |
 | Papéis de parede | `~/.local/share/wallcode/fundos/` |
+| Chave do ícone do Windows | `~/.local/share/wallcode/chave` |
 | Aparência, filtros e divisões | No seu navegador (`localStorage`) |
 | Planos e passos esperando | Só na memória |
 
@@ -128,4 +156,6 @@ Os motivos estão em [seguranca.md](seguranca.md).
 - **Um `index.html` gigante.** Sem build não há dependência para atualizar, e a mudança aparece ao salvar.
 - **Sem `backdrop-filter` no Vidro.** O desfoque pesa o tempo todo com fundo animado e não atravessa as divisões, que são iframes.
 - **Divisões são iframes.** Cada uma é uma página completa, então uma aba não precisa saber que existem outras.
+- **No Windows, a janela não é a do Linux.** O Chrome do Ubuntu até abre lá, mas ganha uma moldura clara, não mostra avisos e, só de
+  ficar aberto, impede o WSL de devolver memória.
 - **Nomes em `painel`.** O projeto mudou de nome depois. Trocar o socket do tmux deixaria órfãos os terminais abertos.

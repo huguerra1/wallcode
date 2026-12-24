@@ -12,7 +12,7 @@ Kiro rodando na máquina, com status, delegações, limites dos planos e histór
 
 - `.venv/bin/python painel.py` — sobe o painel
 - `.venv/bin/python painel.py --once` — estado em JSON
-- `.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc` — testes (sem `-I`)
+- `.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl` — testes (sem `-I`)
 - `node test_client.cjs` — testes da página
 - `systemctl --user restart wallcode` — recarrega o serviço depois de mudar o código
 
@@ -30,6 +30,12 @@ Antes de dar uma tarefa como pronta: os testes Python e o `test_client.cjs` prec
 - `fundos.py` — papel de parede (aba Personalização): galeria em disco, servida em `/fundos/<id>` e alterada por `/fundo` (`trusted()`).
   Só a página de cima desenha o fundo; as divisões ficam transparentes. Não use `backdrop-filter`: com fundo animado, ele custa o tempo todo.
   Com a opção Vidro (`.glass`), o `.shell` não cobre o fundo: texto novo fora de cartão precisa de placa própria (`var(--card)`).
+- `wsl.py` e `windows/` — o que só existe no Windows, com o painel no WSL e a janela no Chrome do Windows. A conexão do Windows chega
+  como root, então `trusted()` aceita também o cookie com a chave, que só o ícone consegue (`/entrada` → `/entrar`). As sessões, o
+  histórico e a memória do Claude do Windows vêm da pasta de usuário de lá (`wsl.home()`), marcados com `windows`: o `pid` deles não é do
+  Linux, então nunca passa por `terminal.owners`. `windows/abrir` é o
+  que o ícone executa e o que segura o WSL ligado; `windows/instalar` cria o ícone. No Linux (`wsl.ON` falso), nada disso vale.
+- Aviso novo passa por `announce()`: `notify-send` no Linux, `Notification` da página no Windows.
 - Divisões: cada uma é o próprio `index.html` num iframe (`/?divisao=1#testes`). A página de cima guarda o arranjo (`layout`) e fala
   com as outras por `window.painel`. Não mova um iframe de lugar no DOM: isso o recarrega.
 - `index.html` — a página inteira, sem build. A única biblioteca é o xterm.js, em `static/`.
@@ -49,10 +55,11 @@ Antes de dar uma tarefa como pronta: os testes Python e o `test_client.cjs` prec
 1. **Só leitura.** O painel nunca altera sessão, log ou configuração dos agentes. Consulta de cota
    não pode chamar modelo nem gastar crédito. As exceções são a aprovação de plano e a resposta de
    passo de teste guiado (`plan_hook.py` e `painel_mcp.py`), que só agem quando você clica na página.
-   Fora os dados dele (histórico e cotas), o painel só grava os prints que você manda no "Deu errado", em
-   `~/.cache/wallcode/prints/`, e apaga os de mais de 24 h,
-   e os papéis de parede que você envia, em `~/.local/share/wallcode/fundos/`. O documento aprovado com "Aprovar e seguir" escreve no
-   terminal da sessão. A aba Terminal também é exceção: abre, digita e
+   Fora os dados dele (histórico e cotas), o painel só grava os prints que você manda no "Deu errado" ou cola no terminal pelo
+   Windows, em `~/.cache/wallcode/prints/`, e apaga os de mais de 24 h,
+   os papéis de parede que você envia, em `~/.local/share/wallcode/fundos/`, e a chave do ícone do Windows, em
+   `~/.local/share/wallcode/chave`. O documento aprovado com "Aprovar e seguir" escreve no
+   terminal da sessão. A aba Terminal também é exceção: abre, digita, cola e
    encerra sessão, sempre por clique ou tecla sua. O comando sai da lista `AGENTS`, nunca da página.
    O Navegador é a única parte em que o agente age sem clique seu, e só em site desta máquina ou liberado por você: toda ação dele
    passa por `Tab.guard()`.

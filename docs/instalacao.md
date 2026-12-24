@@ -4,12 +4,13 @@ Só o passo 1 é obrigatório. Os outros ligam uma parte cada, e dá para parar 
 
 | Passo | Liga | Precisa de |
 | --- | --- | --- |
-| [1. Painel](#1-painel) | Visão geral, Sessões, Histórico | Linux e Python 3.10+ |
+| [1. Painel](#1-painel) | Visão geral, Sessões, Histórico | Linux ou WSL 2, e Python 3.10+ |
 | [2. Serviço](#2-serviço) | Abrir junto com o login | systemd |
 | [3. Claude Code](#3-claude-code) | Aprovações, Testes, limite do plano | Claude Code |
 | [4. Codex e Gemini](#4-codex-e-gemini) | Testes | Codex ou `agy` |
 | [5. Terminal](#5-terminal) | Aba Terminal | tmux, Docker e devtator |
 | [6. Navegador](#6-navegador) | Aba Navegador | Google Chrome |
+| [7. Windows](#7-windows) | Ícone e janela no Windows | WSL 2 com systemd, e Chrome ou Edge no Windows |
 
 ## 1. Painel
 
@@ -25,7 +26,8 @@ No Ubuntu e no Debian, o `venv` vem num pacote separado: `sudo apt install pytho
 
 Abra http://127.0.0.1:8787. Os exemplos abaixo usam `~/tools/wallcode`; se clonou em outra pasta, troque o caminho.
 
-Para receber avisos no desktop, tenha o `notify-send` instalado (pacote `libnotify-bin` no Ubuntu e no Debian).
+Para receber avisos no desktop, tenha o `notify-send` instalado (pacote `libnotify-bin` no Ubuntu e no Debian). No Windows, não
+precisa: quem avisa é a página.
 
 ## 2. Serviço
 
@@ -165,11 +167,43 @@ ln -s ~/tools/wallcode/dev ~/.local/bin/dev
 
 ## 6. Navegador
 
-Precisa do Google Chrome em `/usr/bin/google-chrome`. Não há o que configurar.
+Precisa do Google Chrome em `/usr/bin/google-chrome`. Não há o que configurar. No Windows, é o Chrome para Linux, instalado dentro do
+WSL.
+
+## 7. Windows
+
+O painel e os agentes ficam no WSL 2, e a janela é do Chrome do Windows. Faça os passos 1 e 2 dentro do WSL e rode, também lá:
+
+```bash
+~/tools/wallcode/windows/instalar
+```
+
+Ele cria o ícone na Área de Trabalho e no menu Iniciar. **Abra sempre por ele.** Digitar o endereço no navegador mostra as sessões, mas
+só o ícone libera os terminais e o Navegador. O motivo está em [Segurança](seguranca.md#no-windows).
+
+- Na primeira vez, clique em **Ligar avisos** na Visão geral.
+- Sem o Chrome, ele abre o Edge.
+- Se o `systemctl` não funcionar no WSL, ponha `systemd=true` embaixo de `[boot]` em `/etc/wsl.conf` e rode `wsl --shutdown` no Windows.
+- Mudou o Wallcode de pasta? Rode o instalador de novo.
+
+### Memória do WSL
+
+No Gerenciador de Tarefas, o WSL aparece como `vmmem` ou `VmmemWSL`. Boa parte costuma ser cache de arquivos, e ele só o devolve ao
+Windows depois de alguns minutos quase sem usar CPU.
+
+| O que fazer | O que muda |
+| --- | --- |
+| Abrir pelo ícone, em vez do Chrome do Ubuntu | A janela sai da memória do WSL e deixa de impedir a devolução do cache |
+| Encerrar os terminais e fechar a janela | O WSL desliga em cerca de 5 minutos, e a memória volta inteira |
+| Pôr `memory=4GB` embaixo de `[wsl2]` em `%UserProfile%\.wslconfig` | O WSL não passa disso. O padrão é metade da memória do computador |
+
+- O WSL desliga com tudo o que estiver dentro dele, como um banco de dados. Para mantê-lo ligado, deixe um terminal aberto no Wallcode.
+- O Docker Desktop aberto também mantém o WSL ligado.
+- O `.wslconfig` só vale depois de `wsl --shutdown`, que encerra os terminais abertos.
 
 ## Atalho na área de trabalho
 
-Crie `~/.local/share/applications/wallcode.desktop`:
+No Linux, crie `~/.local/share/applications/wallcode.desktop`:
 
 ```ini
 [Desktop Entry]
@@ -194,6 +228,10 @@ Categories=Development;
 | O terminal não abre | `~/.local/bin/devtator` existe e foi compilado com o patch? |
 | "Só leitura" no cartão | A sessão foi aberta fora do Wallcode. Feche lá e use **Retomar no painel** |
 | Mudei o Python e nada mudou | `systemctl --user restart wallcode` |
+| No Windows, "Esta janela não abre os terminais" | Abra pelo ícone. Se foi por ele, veja se o Chrome aceita cookies de `127.0.0.1` |
+| O ícone do Windows não abre nada | Rode `~/tools/wallcode/windows/instalar` de novo: ele confere cada parte e diz o que falta |
+| Os avisos não aparecem no Windows | A janela precisa estar aberta ou minimizada. Veja a permissão do site no Chrome e o **Não incomodar** do Windows |
+| O `vmmem` ocupa muita memória | [Memória do WSL](#memória-do-wsl) |
 
 Para ver o que o painel enxerga, sem abrir a página:
 
