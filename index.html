@@ -247,6 +247,7 @@ th { font-weight:500; color:var(--muted); }
 #memory h2 { font-size:var(--fs-lg); margin:0; }
 .memory { list-style:none; margin:0; padding:0; display:grid; gap:8px; font-size:var(--fs-md); overflow-wrap:anywhere; }
 .chip { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:0 8px; font-size:var(--fs-xs); font-weight:600; margin-right:6px; }
+.chip.pull.full { color:var(--red); } .chip.pull.warn { color:var(--amber); } .chip.pull.ok { color:var(--green); } #pulls:empty { display:none; } #pulls a { color:var(--ink); }
 .chip-session { color:var(--blue); } .chip-profile { color:var(--green); } .chip-note { color:var(--violet); } .chip-review { color:var(--amber); }
 .memory .note { display:block; margin-top:2px; }
 #memory-form input { flex:1; min-width:180px; padding:7px 10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
@@ -335,6 +336,7 @@ button.link { display:inline; padding:0; font:inherit; text-align:left; color:va
         <label class="check"><input type="checkbox" id="empty-filter"> Ocultar sessões sem tarefa</label>
         <button id="restore-hidden" type="button">Restaurar cartões ocultos</button>
     </section>
+    <section id="pulls" class="card" data-tab="visao-geral" aria-label="Pull requests abertos no GitHub"></section>
     <section id="consumption" data-tab="visao-geral" aria-label="Consumo dos modelos"></section>
     <section id="memory" class="card" data-tab="memoria" aria-label="O que os agentes guardaram na memória">
         <form id="memory-form" class="wall-row"><input id="memory-query" type="search" placeholder="Buscar em tudo que os agentes guardaram" aria-label="Buscar na memória" autocomplete="off" maxlength="200"><button>Buscar</button></form>
@@ -539,6 +541,16 @@ document.addEventListener('click', e => {
     if (page) askMemory({type:'memory_page', place:JSON.parse(page.dataset.memory)});
     if (e.target.closest?.('[data-memory-back]')) setHtml('memory-found', foundHtml());
 });
+const PULL = {failed:['full','testes falharam'], running:['warn','testes rodando'], passed:['ok','testes passaram'], none:['','sem testes']};
+function pullsHtml(pulls) {  // sem gh, ou sem PR aberto, o cartão não aparece
+    if (!pulls?.items?.length) return '';
+    const age = Date.now() / 1000 - pulls.as_of;
+    return `<h2>Pull requests abertos · ${pulls.items.length}</h2>${age > 600 ? `<p class="stale">Leitura antiga, de há ${dur(age)}: o GitHub não respondeu depois disso.</p>` : ''}<ul class="memory">` + pulls.items.map(p => {
+        const [tone, text] = PULL[p.state] || PULL.none;
+        const notes = [p.repo, p.failed.length ? `falhou: ${p.failed.join(', ')}` : '', p.draft ? 'rascunho' : '', p.conflict ? 'com conflito' : '', p.review === 'approved' ? 'aprovado' : p.review === 'changes' ? 'pediram mudança' : '', p.updated_at ? `mexido há ${dur(Date.now() / 1000 - p.updated_at)}` : ''];
+        return `<li><span class="chip pull ${tone}">${text}</span><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.number} ${esc(p.title)}</a><span class="note">${notes.filter(Boolean).map(esc).join(' · ')}</span></li>`;
+    }).join('') + '</ul>';
+}
 let parents = {};  // session_key -> título, para a marca "delegado por"
 // Markdown do plano e dos documentos: títulos, listas, tabelas, citação, blocos de código, `código`, **negrito** e link http. Todo texto passa por esc().
 function markdown(text) {
@@ -919,7 +931,7 @@ function resumable(a) {
     return ['claude', 'codex'].includes(agent) && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id || '') && !a.parent && a.dir ? {agent, id} : null;
 }
 function terminalLink(a, history) {
-    if (a.windows) return history ? '<span class="note open-terminal-note">Conversa do Windows. Para continuar, use claude --resume lá.</span>' : a.pid ? '<span class="note open-terminal-note">Aberta no Windows, fora do WSL: só leitura.</span>' : '';
+    if (a.windows) return history || !a.pid ? `<span class="note open-terminal-note">Conversa do Windows.${a.kind === 'Claude' ? ' Para continuar, use claude --resume lá.' : ''}</span>` : a.pid ? '<span class="note open-terminal-note">Aberta no Windows, fora do WSL: só leitura.</span>' : '';
     if (history) {
         const talk = resumable(a);
         return talk ? `<button type="button" class="open-terminal" data-resume="${esc(talk.id)}" data-agent-id="${talk.agent}" data-dir="${esc(a.dir)}">Retomar no painel</button>` : '';
@@ -962,6 +974,7 @@ function render(state) {
     document.getElementById('history-list').innerHTML = `<p class="section">Histórico de tarefas · últimos 7 dias · ${done.length}</p>` + (done.length ? done.slice(0, historyLimit).map(a => card(a, true)).join('') : '<div class="empty">Nenhuma conclusão registrada com estes filtros.</div>') + (done.length > historyLimit ? '<button type="button" id="more-history">Mostrar mais tarefas do histórico</button>' : '') + (state.history_error ? `<p class="error">${esc(state.history_error)}</p>` : '');
     document.getElementById('consumption').innerHTML = '<h2>Consumo</h2><p class="note">Valores da última medição de cada modelo.</p>' + usageHtml(state.usage);
     setHtml('memory-recent', memoryHtml(state.usage));
+    setHtml('pulls', pullsHtml(state.pulls));
     renderTerminals();
     if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
     document.getElementById('updated').className = state.error ? 'updated error' : 'updated fine';

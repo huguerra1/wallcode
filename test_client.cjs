@@ -459,6 +459,10 @@ const settle = () => new Promise(done => setImmediate(done));
     vm.runInContext("for (const t of 'abcd') speech.say(t)", context);
     assert.deepEqual([...vm.runInContext('speech.queue', context)], ['b', 'c', 'd'], 'aviso velho sai da fila');
     vm.runInContext("speech.queue = []; speech.active = null; save('voice', false)", context);
+    // pull requests
+    const pulls = vm.runInContext("pullsHtml({as_of:Date.now()/1000, items:[{url:'https://github.com/a/b/pull/1', number:1, title:'Frete <i>', repo:'a/b', state:'failed', failed:['testes'], draft:false, conflict:true, review:'changes', updated_at:1}]})", context);
+    assert.match(pulls, /pull full">testes falharam<[\s\S]*href="https:\/\/github\.com\/a\/b\/pull\/1"[\s\S]*#1 Frete &lt;i&gt;[\s\S]*a\/b · falhou: testes · com conflito · pediram mudança/);
+    assert.equal(vm.runInContext('pullsHtml(null) + pullsHtml({items:[]})', context), '', 'sem gh ou sem PR, nada na tela');
     // memória: busca, página aberta e recados
     const place = {workspace:'default', project:'v3-frota', path:'sessions/x.md'};
     const remember = memory_result => sockets[0].onmessage({data:JSON.stringify({memory_result})});

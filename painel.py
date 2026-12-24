@@ -10,6 +10,7 @@ Uso: python3 painel.py            (servidor)
 """
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -18,22 +19,26 @@ import re
 import secrets
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
+from urllib.parse import unquote
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 # O serviço usa -I; permite apenas os módulos locais desta pasta.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fundos
+import github
 import navegador
 import terminal
 import wsl
-from dashboard import History, clean_text, decorate, first_request, short, text_of, timestamp
+from dashboard import History, clean_text, decorate, first_request, folder_name, short, text_of, timestamp
 from fundos import image_type
 
 PORT = 8787
@@ -53,6 +58,13 @@ KIRO_DIR = HOME / '.kiro'
 MEMORY_PREFIX = os.environ.get('PAINEL_MEMORIA_PREFIXO', '')
 AI_MEMORY = HOME / '.local' / 'lib' / 'ai-memory' / 'ai-memory'
 AGY = HOME / '.local' / 'bin' / 'agy'  # caminho completo: o PATH do serviço systemd não tem ~/.local/bin
+WIN_AGY = Path('AppData', 'Local', 'agy', 'bin', 'agy.exe')  # estes também, na pasta do usuário do Windows
+WIN_AGY_DIR = Path('.gemini', 'antigravity-cli')
+WIN_GEMINI = WIN_AGY_DIR / 'conversation_summaries.db'
+WIN_CODEX = Path('.codex', 'sessions')
+WIN_CODEX_EXE = Path('AppData', 'Local', 'OpenAI', 'Codex', 'bin')  # dentro, uma pasta por versão
+WIN_QUIET = 1800  # segundos sem gravar nada até dar por encerrada uma sessão do Windows que ficou sem conclusão
+CODEX_EVERY = 30  # segundos entre leituras de uma sessão do Codex do Windows: há arquivos de mais de 100 MB
 WIN_MEMORY = Path('AppData', 'Local', 'Programs', 'ai-memory', 'ai-memory.exe')  # na pasta do usuário do Windows
 MAIL_EVERY = 300  # segundos entre leituras dos recados: são duas consultas por projeto
 MAIL_PROJECTS = 10
@@ -75,7 +87,7 @@ PRINTS_TTL = 24 * 3600  # print mais velho que isso é apagado quando chega um n
 SAID_MAX = 4_000  # caracteres do que o agente disse desde a sua última resposta
 NOTICES_MAX = 5  # avisos guardados para a página mostrar no Windows
 
-_cache: dict[str, tuple[float, dict]] = {}  # sessão do Codex -> (mtime, resumo)
+_cache: dict[str, tuple[float, dict, float]] = {}  # sessão do Codex -> (mtime, resumo, quando foi lida)
 _state: dict = {'agents': [], 'updated': None}
 _state_changed = threading.Condition()  # também protege _plans, _steps, _step_log, _notices, _plans_version e _pages
 _plans: dict[str, dict] = {}  # id -> plano (plan_hook.py) ou documento (doc_hook.py, com kind 'doc') esperando a decisão na página
@@ -196,10 +208,11 @@ def last_step(call: dict) -> str:
     return raw[:160]
 
 
-def codex_session(path: Path) -> dict | None:
+def codex_session(path: Path, every: int = 0) -> dict | None:
+    """Resumo de uma sessão do Codex. `every`: segundos em que a última leitura vale mesmo com o arquivo já mexido."""
     mtime = path.stat().st_mtime
     cached = _cache.get(str(path))
-    if cached and cached[0] == mtime:
+    if cached and (cached[0] == mtime or time.monotonic() - cached[2] < every):
         return cached[1]
     meta, prompt, first, step, final, steps, active = {}, '', '', '', '', 0, False
     task, completed = {'started_at': None, 'finished_at': None, 'waiting': False}, []
@@ -249,7 +262,7 @@ def codex_session(path: Path) -> dict | None:
     info = {'dir': meta.get('cwd'), 'started': started, 'mtime': mtime, 'prompt': prompt, 'first': first,
             'step': step, 'final': final, 'steps': steps, 'id': meta.get('id'),
             'active': active, 'path': str(path), 'task': {**task, 'active': active}, 'completed': completed[-300:]}
-    _cache[str(path)] = (mtime, info)
+    _cache[str(path)] = (mtime, info, time.monotonic())
     return info
 
 
@@ -291,7 +304,7 @@ def codex_agents(procs: list[dict], now: float) -> list[dict]:
             status = 'parado' if idle > STALL or not s['active'] else 'trabalhando'
         else:
             status = 'terminou' if s['final'] else 'interrompido'
-        agents.append({'key': f"codex:{s['id']}", 'session_key': f"codex:{s['id']}", 'kind': 'Codex', 'dir': s['dir'], 'status': status,
+        agents.append({'key': f"codex:{s['id']}", 'session_key': f"codex:{s['id']}", 'kind': 'Codex', 'dir': s['dir'], 'status': status, 'started': s['started'],
                        'age': int((now if proc else s['mtime']) - s['started']), 'idle': int(idle),
                        'prompt': s['prompt'][:400], 'first': s['first'][:400], 'step': s['step'], 'steps': s['steps'],
                        'final': s['final'][:4000], 'task': s['task'], 'completed': s['completed'], 'files': git_changes(s['dir']) if proc else [],
@@ -307,6 +320,7 @@ def codex_agents(procs: list[dict], now: float) -> list[dict]:
 
 
 _claude_sessions: dict[str, tuple[float, dict]] = {}
+DELEGATE = re.compile(r'''\b(codex)(?:\.exe)?["']?\s[^|;&\n]*?\bexec\b|\b(agy)(?:\.exe)?["']?\s[^|;&\n]*?(?<!\S)(?:-p|--print|--prompt)\b''')  # Claude abrindo outro agente pelo terminal
 
 
 def plan_file(path) -> str:
@@ -370,6 +384,9 @@ def claude_session(path: Path) -> dict:
                         info['step'] = str(args.get('command') or f"{part.get('name', '')} {args.get('file_path', '')}").strip()[:160]
                         info['steps'] += 1
                         info['active'] = True
+                        if (call := DELEGATE.search(str(args.get('command') or ''))) and (when := timestamp(item.get('timestamp'))):
+                            info['delegations'] = [*info.get('delegations', []), {'kind': 'Codex' if call.group(1) == 'codex' else 'Gemini', 'at': when,
+                                                                                  'dir': item.get('cwd'), 'command': str(args['command'])[:2000]}][-50:]
                         info['task']['waiting'] = part.get('name') in ('AskUserQuestion', 'ExitPlanMode')
                         if part.get('name') == 'ExitPlanMode':
                             text = args.get('plan') or plan_file(args.get('planFilePath') or info.get('plan_path'))
@@ -404,7 +421,7 @@ def claude_row(pid: int, age: int, folder: str | None, session_id: str | None, r
             'age': age, 'idle': int(idle), 'prompt': info.get('prompt', '(ainda sem sessão no log)')[:400], 'first': info.get('first', ''), 'last': short(info.get('last', '')), 'asked_at': info.get('asked_at'),
             'step': info.get('step', ''), 'steps': info.get('steps', 0), 'final': info.get('final', ''),
             'task': {**info.get('task', {}), 'active': active, 'waiting': registry.get('status') in ('waiting', 'waiting_permission', 'permission', 'waiting_input') or info.get('task', {}).get('waiting', False)},
-            'completed': info.get('completed', []), 'plan': info.get('plan'), 'said': info.get('said', ''), 'files': [], 'pid': pid}
+            'completed': info.get('completed', []), 'plan': info.get('plan'), 'said': info.get('said', ''), 'files': [], 'pid': pid, 'delegations': info.get('delegations', [])}
 
 
 def claude_agents(procs: list[dict], now: float) -> list[dict]:
@@ -451,7 +468,7 @@ def windows_claude_agents(now: float) -> list[dict]:
             registry = json.loads(file.read_text(errors='replace'))
             pid, session_id = int(registry['pid']), str(registry['sessionId'])
             age = max(0, int(now - registry['startedAt'] / 1000))
-            if pid not in wsl.claude_pids() or not re.fullmatch(r'[\w-]+', session_id):
+            if pid not in wsl.agent_pids('claude.exe') or not re.fullmatch(r'[\w-]+', session_id):
                 continue  # arquivo que sobrou de uma sessão já fechada
             log = next((folder / 'projects').glob(f'*/{session_id}.jsonl'), None)
             info = claude_session(log) if log else {}
@@ -482,6 +499,96 @@ def windows_claude_closed(now: float) -> list[dict]:
                          'status': 'terminou', 'age': 0, 'idle': 0, 'steps': info['steps'], 'files': [], 'pid': None,
                          'completed': info['completed'], 'windows': True})
     return sessions
+
+
+def windows_codex(now: float) -> list[dict]:
+    """Sessões do Codex do Windows. Os arquivos antigos ele compacta (`.zst`), e o Python daqui não os abre: ficam de fora."""
+    home = wsl.home()
+    try:
+        files = [f for f in (home / WIN_CODEX).glob('*/*/*/*.jsonl') if now - f.stat().st_mtime < HISTORY_DAYS * 86400] if home else []
+    except OSError:
+        return []
+    agents = []
+    for file in files:
+        try:
+            s = codex_session(file, CODEX_EVERY)
+        except (OSError, ValueError):
+            continue
+        if not s or not s['prompt']:
+            continue
+        agents.append({'key': f"codex:{s['id']}", 'session_key': f"codex:{s['id']}", 'kind': 'Codex', 'dir': s['dir'],
+                       **windows_status('codex.exe', s['active'], s['mtime'], bool(s['final']), now), 'age': int(s['mtime'] - s['started']),
+                       'prompt': s['prompt'][:400], 'first': s['first'][:400], 'step': s['step'], 'steps': s['steps'], 'final': s['final'][:4000],
+                       'started': s['started'], 'task': s['task'], 'completed': s['completed'], 'files': [], 'pid': None, 'windows': True})
+    return agents
+
+
+def windows_status(program: str, active: bool, changed: float, done: bool, now: float) -> dict:
+    """Estado de uma sessão do Windows pelo registro dela: do WSL não dá para saber qual processo é de qual sessão."""
+    idle = max(0, now - changed)
+    if active and idle < WIN_QUIET and wsl.agent_pids(program):
+        return {'status': 'trabalhando' if idle <= STALL else 'parado', 'idle': int(idle)}
+    return {'status': 'terminou' if done else 'interrompido', 'idle': int(idle)}
+
+
+_win_gemini: dict = {'sig': None, 'rows': []}
+
+
+def gemini_rows(path: Path) -> list[tuple]:
+    """Conversas do agy do Windows. O banco é dele e pode estar em uso: quem é aberta é uma cópia."""
+    parts = [f for f in (path, path.with_name(path.name + '-wal')) if f.exists()]
+    sig = [(f.stat().st_mtime, f.stat().st_size) for f in parts]
+    if sig != _win_gemini['sig']:
+        with tempfile.TemporaryDirectory(prefix='wallcode-') as folder:
+            for file in parts:
+                shutil.copyfile(file, Path(folder) / file.name)
+            with contextlib.closing(sqlite3.connect(Path(folder) / path.name)) as base:
+                rows = base.execute('SELECT conversation_id, title, preview, step_count, last_user_input_time, last_modified_time, workspace_uris, status, killed '
+                                    'FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 100').fetchall()
+        _win_gemini.update(sig=sig, rows=rows)
+    return _win_gemini['rows']
+
+
+def windows_gemini(now: float) -> list[dict]:
+    """Conversas do Gemini (agy) do Windows. O banco guarda pedido, pasta e horário, mas não o resumo da resposta."""
+    home = wsl.home()
+    try:
+        rows = gemini_rows(home / WIN_GEMINI) if home else []
+    except (OSError, sqlite3.Error):
+        return []
+    agents = []
+    for key, title, preview, steps, asked, changed, places, state, killed in rows:
+        changed, asked = timestamp(changed), timestamp(asked)
+        if not changed or now - changed >= HISTORY_DAYS * 86400:
+            continue
+        try:
+            place = unquote(str(json.loads(places)[0]))
+        except (ValueError, TypeError, IndexError, KeyError):
+            place = ''
+        folder = re.sub(r'^file:///', '', place).replace('/', '\\') if re.match(r'file:///[A-Za-z]:', place) else None
+        started = asked if asked and 0 <= changed - asked < 86400 else changed
+        prompt = clean_text(title or preview)[:400]
+        active = not killed and 'IDLE' not in str(state or 'IDLE')
+        status = windows_status('agy.exe', active, changed, not killed, now)
+        end = None if status['status'] in ('trabalhando', 'parado') else changed
+        task = {'started_at': started, 'finished_at': end, 'waiting': False}
+        agents.append({'key': f'gemini:{key}', 'session_key': f'gemini:{key}', 'kind': 'Gemini', 'dir': folder, **status, 'age': int(changed - started),
+                       'prompt': prompt, 'step': '', 'steps': steps or 0, 'final': '', 'started': started, 'task': {**task, 'active': active},
+                       'completed': [{**task, 'prompt': prompt, 'final': ''}] if end and not killed else [], 'files': [], 'pid': None, 'windows': True})
+    return agents
+
+
+def mark_delegated(agents: list[dict]) -> None:
+    """Liga a sessão do Codex ou do Gemini ao Claude que a abriu por linha de comando, na mesma pasta e no mesmo minuto."""
+    calls = [(call, a) for a in agents if a['kind'] == 'Claude' and a.get('session_key') for call in a.get('delegations') or []]
+    for agent in agents:
+        born, name = agent.get('started'), folder_name(agent.get('dir'))
+        if agent['kind'] == 'Claude' or agent.get('parent') or not born or not name:
+            continue
+        near = [(abs(born - call['at']), a['session_key']) for call, a in calls if call['kind'] == agent['kind'] and -5 <= born - call['at'] <= 60
+                and (call['dir'] == agent['dir'] or re.search(rf'(?<![\w.-]){re.escape(name)}(?![\w.-])', call['command']))]
+        if near:
+            agent['parent'] = min(near)[1]
 
 
 _kiro_sessions: dict[str, tuple[float, dict]] = {}
@@ -811,11 +918,13 @@ def agy_agents(procs: list[dict], now: float) -> list[dict]:
 
 
 def codex_limits() -> dict | None:
-    """Último `rate_limits` que o Codex gravou: é o % real do plano, como estava no último uso."""
-    files = sorted(CODEX_SESSIONS.glob('*/*/*/*.jsonl'), key=lambda f: f.stat().st_mtime)[-5:]
-    for f in reversed(files):
+    """Último `rate_limits` que o Codex gravou, no Linux ou no Windows: é o % real do plano, como estava no último uso."""
+    home, files = wsl.home(), list(CODEX_SESSIONS.glob('*/*/*/*.jsonl'))
+    if home:
+        files += (home / WIN_CODEX).glob('*/*/*/*.jsonl')
+    for f in sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)[:5]:
         last = None
-        with f.open() as lines:
+        with f.open(errors='replace') as lines:
             for line in lines:
                 if '"rate_limits"' in line:
                     last = line
@@ -827,6 +936,103 @@ def codex_limits() -> dict | None:
                     'windows': [{'minutes': w['window_minutes'], 'used': w['used_percent'], 'resets_at': w['resets_at']}
                                 for w in (limits.get('primary'), limits.get('secondary')) if w]}
     return None
+
+
+def ask_program(command: list[str], calls: list[tuple], wait: float = 60, **popen):
+    """Conversa em JSON-RPC com um programa que atende pela entrada padrão. Devolve a resposta da última chamada, ou None."""
+    try:
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **popen)
+    except OSError:
+        return None
+    lines: queue.Queue = queue.Queue()
+
+    def read() -> None:
+        with proc.stdout as stream:
+            for line in stream:
+                lines.put(line)
+        lines.put(None)
+    threading.Thread(target=read, daemon=True).start()
+    deadline = time.time() + wait
+
+    def call(i: int, method: str, params: dict):
+        proc.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': i, 'method': method, 'params': params}) + '\n')
+        proc.stdin.flush()
+        while (left := deadline - time.time()) > 0:
+            try:
+                line = lines.get(timeout=left)
+            except queue.Empty:
+                return None
+            if line is None:
+                return None
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and message.get('id') == i and 'method' not in message:
+                return message.get('result')
+        return None
+
+    result = None
+    try:
+        for i, (method, params) in enumerate(calls, 1):
+            result = call(i, method, params)
+    except (OSError, ValueError):
+        result = None
+    finally:
+        try:
+            proc.stdin.close()  # programa do Windows: é a entrada fechada que o encerra de verdade
+            proc.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait()
+    return result
+
+
+def codex_program() -> tuple[str, dict] | None:
+    """Codex que está logado: o do Linux ou, se for só no Windows, o de lá (a pasta muda a cada versão)."""
+    if CODEX_SESSIONS.with_name('auth.json').exists():
+        found = [HOME / '.local/bin/codex', *sorted(HOME.glob('.nvm/versions/node/*/bin/codex'), reverse=True), Path('/usr/local/bin/codex'), Path('/usr/bin/codex')]
+        if program := next((f for f in found if f.exists()), None):
+            return str(program), {'env': {**os.environ, 'PATH': f"{program.parent}:{os.environ.get('PATH', '')}"}}  # o do npm precisa do node ao lado
+    home = wsl.home()
+    try:
+        found = sorted((home / WIN_CODEX_EXE).glob('*/codex.exe'), key=lambda f: f.stat().st_mtime) if home else []
+    except OSError:
+        found = []
+    return (str(found[-1]), {'cwd': '/mnt/c'}) if found else None
+
+
+def codex_account(now: float) -> dict | None:
+    """Uso do plano perguntado à conta pelo `codex app-server`. Só consulta: não abre conversa nem chama modelo."""
+    program = codex_program()
+    if not program:
+        return None
+    result = ask_program([program[0], 'app-server'], [('initialize', {'clientInfo': {'name': 'wallcode', 'title': 'Wallcode', 'version': '1'}}),
+                                                      ('account/rateLimits/read', {})], wait=30, **program[1])
+    limits = result.get('rateLimits') if isinstance(result, dict) else None
+    if not isinstance(limits, dict):
+        return None
+    windows = [{'minutes': w.get('windowDurationMins'), 'used': w['usedPercent'], 'resets_at': w.get('resetsAt')}
+               for w in (limits.get('primary'), limits.get('secondary')) if isinstance(w, dict) and 'usedPercent' in w]
+    return {'plan': limits.get('planType'), 'as_of': now, 'windows': windows} if windows else None
+
+
+_codex_quota: dict = {'at': 0.0, 'rows': None}
+
+
+def codex_quota(now: float) -> dict | None:
+    """Consultado a cada 5 min. Sem resposta da conta, vale a leitura mais nova: a última boa ou a do registro."""
+    if now - _codex_quota['at'] >= 300:
+        _codex_quota['at'] = now
+        rows = codex_account(now)
+        if not rows:
+            try:
+                rows = codex_limits()
+            except (OSError, ValueError, KeyError, TypeError):
+                rows = None
+        if rows and rows['as_of'] >= (_codex_quota['rows'] or rows)['as_of']:
+            _codex_quota['rows'] = rows
+    return _codex_quota['rows']
 
 
 _claude_cache: dict[str, tuple[tuple[float, int], dict]] = {}
@@ -874,8 +1080,16 @@ def claude_usage(now: float) -> list[dict]:
     return sorted(models.values(), key=lambda m: -m['d7_out'])
 
 
+def agy_place() -> tuple[str, Path, dict]:
+    """(programa, pasta de dados, opções do sh) do agy: o do Linux ou, se só houver o do Windows, o de lá."""
+    home = None if AGY.exists() else wsl.home()
+    if home and (home / WIN_AGY).exists():
+        return str(home / WIN_AGY), home / WIN_AGY_DIR, {'cwd': '/mnt/c'}
+    return str(AGY), AGY_DIR, {}
+
+
 def agy_login() -> bool | None:
-    logs = sorted((AGY_DIR / 'log').glob('cli-*.log'))
+    logs = sorted((agy_place()[1] / 'log').glob('cli-*.log'))
     if not logs:
         return None
     # o agy loga "not logged" ao abrir e depois "applyAuthResult": vale o que veio por último
@@ -896,7 +1110,8 @@ _agy_quota: dict = {'at': 0.0, 'rows': None}
 
 def agy_model() -> str | None:
     """Um Gemini `-low` da lista do agy: os IDs mudam de nome a cada geração (argon, neon...)."""
-    ids = [line.split('\t')[0] for line in sh(str(AGY), 'models', timeout=30).splitlines() if '\t' in line]
+    program, _, options = agy_place()
+    ids = [line.split('\t')[0] for line in sh(program, 'models', timeout=30, **options).splitlines() if '\t' in line]
     gemini = [i for i in ids if i.startswith('gemini')]
     return next((i for i in gemini if i.endswith('-low')), gemini[0] if gemini else None)
 
@@ -906,7 +1121,8 @@ def agy_quota(now: float) -> dict | None:
     if now - _agy_quota['at'] >= 300:
         _agy_quota['at'] = now
         model = agy_model()
-        out = sh(str(AGY), '--model', model, '--mode', 'plan', '-p', '/quota', timeout=60) if model else ''
+        program, _, options = agy_place()
+        out = sh(program, '--model', model, '--mode', 'plan', '-p', '/quota', timeout=60, **options) if model else ''
         rows = []
         for line in out.splitlines():
             parts = line.split('\t')
@@ -931,45 +1147,9 @@ def kiro_plan(wait: float = 60) -> dict | None:
     sem ele, o servidor sobe os MCPs globais do usuário.
     """
     home = Path(__file__).with_name('.kiro-quota')
-    try:
-        proc = subprocess.Popen([str(KIRO_CLI), 'acp', '--agent-engine', 'v3', '--workspace-trust', 'untrusted'],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                text=True, cwd=str(home.parent), env={**os.environ, 'KIRO_HOME': str(home)})
-    except OSError:
-        return None
-    lines: queue.Queue = queue.Queue()
-    threading.Thread(target=lambda: [lines.put(l) for l in proc.stdout] + [lines.put(None)], daemon=True).start()
-    deadline = time.time() + wait
-
-    def send(message: dict) -> None:
-        proc.stdin.write(json.dumps({'jsonrpc': '2.0', **message}) + '\n')
-        proc.stdin.flush()
-
-    def call(i: int, method: str, params: dict) -> dict | None:
-        send({'id': i, 'method': method, 'params': params})
-        while (left := deadline - time.time()) > 0:
-            try:
-                line = lines.get(timeout=left)
-            except queue.Empty:
-                return None
-            if line is None:
-                return None
-            try:
-                message = json.loads(line)
-            except ValueError:
-                continue
-            if message.get('id') == i and 'method' not in message:
-                return message.get('result')
-        return None
-
-    try:
-        call(1, 'initialize', {'protocolVersion': 1, 'clientCapabilities': {}})
-        result = call(2, '_kiro/account/getUsage', {})
-    except (OSError, ValueError):
-        result = None
-    finally:
-        proc.kill()
-        proc.wait()
+    result = ask_program([str(KIRO_CLI), 'acp', '--agent-engine', 'v3', '--workspace-trust', 'untrusted'],
+                         [('initialize', {'protocolVersion': 1, 'clientCapabilities': {}}), ('_kiro/account/getUsage', {})],
+                         wait, cwd=str(home.parent), env={**os.environ, 'KIRO_HOME': str(home)})
     return result.get('data') if isinstance(result, dict) and result.get('success') else None
 
 
@@ -1034,7 +1214,7 @@ def kiro_usage(now: float) -> dict:
 
 
 def usage(now: float) -> dict:
-    return {'codex': codex_limits(), 'claude_limits': claude_limits(), 'claude': claude_usage(now),
+    return {'codex': codex_quota(now), 'claude_limits': claude_limits(), 'claude': claude_usage(now),
             'agy_logged_in': agy_login(), 'agy_quota': agy_quota(now), 'kiro': kiro_usage(now), 'kiro_quota': kiro_quota(now), 'memory': memory_recent(), 'mail': memory_mail(now)}
 
 
@@ -1107,7 +1287,9 @@ def collect() -> dict:
     now = time.time()
     procs = processes()
     agents = codex_agents(procs, now) + claude_agents(procs, now) + claude_subagents(now) + windows_claude_agents(now) + agy_agents(procs, now) + kiro_agents(procs, now)
-    agents = [decorate(a, now) for a in agents]
+    agents += [a for a in windows_codex(now) + windows_gemini(now) if a['idle'] < WINDOW_H * 3600]
+    mark_delegated(agents)
+    agents = [decorate({k: v for k, v in a.items() if k not in ('started', 'delegations')}, now) for a in agents]
     current = refresh_terminals()
     where = terminal.owners({a['pid'] for a in agents if a.get('pid') and not a.get('windows')}, current)
     for a in agents:
@@ -1136,14 +1318,17 @@ def collect() -> dict:
 
 def loop() -> None:
     global _state
-    current_usage, closed, tick = None, [], 0
+    current_usage, pulls, closed, tick = None, None, [], 0
     history = History(Path(__file__).with_name('history.json'))
     while True:
         try:
             if tick % 12 == 0:  # uso a cada minuto: os transcripts do Claude são grandes
                 current_usage = usage(time.time())
-                closed = windows_claude_closed(time.time())
-            _state = history.update({**collect(), 'usage': current_usage, 'projects': terminal.projects()}, closed=closed)
+                pulls = github.pull_requests(time.time())
+                for title, text in github.news(pulls):
+                    announce(title, text)
+                closed = windows_claude_closed(time.time()) + windows_codex(time.time()) + windows_gemini(time.time())
+            _state = history.update({**collect(), 'usage': current_usage, 'pulls': pulls, 'projects': terminal.projects()}, closed=closed)
         except Exception as error:  # o painel não pode cair por um log estranho
             _state = {**_state, 'error': str(error)}
         with _state_changed:
@@ -1883,7 +2068,7 @@ def create_server(port=PORT):
 
 if __name__ == '__main__':
     if '--once' in sys.argv:
-        print(json.dumps({**collect(), 'usage': usage(time.time())}, ensure_ascii=False, indent=2))
+        print(json.dumps({**collect(), 'usage': usage(time.time()), 'pulls': github.pull_requests(time.time())}, ensure_ascii=False, indent=2))
         sys.exit(0)
     threading.Thread(target=loop, daemon=True).start()
     print(f'Painel em http://127.0.0.1:{PORT}')
