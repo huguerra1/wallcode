@@ -788,6 +788,7 @@ def check_review(root, evaluate, wait, click, command, width, screenshot):
         wait("document.getElementById('review-bar').textContent.includes('Por que mudou?')")
         assert evaluate("document.getElementById('review-bar').textContent.includes('copie e cole')")
         screenshot('revisao.png', beyond=False)
+        assert evaluate("(b => b.scrollWidth <= b.clientWidth)(document.querySelector('.tabs'))"), 'as abas não couberam em 1366 px'
         for value in (880, 390):
             width(value)
             assert evaluate('document.documentElement.scrollWidth <= innerWidth'), value
@@ -1047,6 +1048,7 @@ def run():
             assert evaluate("document.querySelector('.tabs a[aria-current=page]').getAttribute('href')") == '#historico'
             click('.tabs a[href="#memoria"]')
             assert evaluate("document.getElementById('memory').checkVisibility() && !document.getElementById('history-list').checkVisibility()")
+            screenshot('memoria.png', beyond=False)
             click('.tabs a[href="#testes"]')
             assert evaluate("document.getElementById('steps').checkVisibility() && !document.getElementById('plans').checkVisibility()")
             assert evaluate("document.getElementById('steps').textContent.includes('Nenhum teste guiado em andamento')")

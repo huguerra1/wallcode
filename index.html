@@ -34,6 +34,7 @@ h1 { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-p
 .tabs { flex:1; min-width:0; display:flex; gap:2px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
 .tabs a { flex-shrink:0; display:flex; align-items:center; gap:7px; padding:10px 12px 9px; color:var(--muted); text-decoration:none; font-size:var(--fs-md); white-space:nowrap; border-bottom:2px solid transparent; margin-bottom:-1px; }
 .tabs a:hover { color:var(--ink); }
+@media(max-width:1420px) { .tabs a { padding-inline:8px; gap:5px; } }  /* dez abas cabem num notebook */
 .tabs a[aria-current="page"] { color:var(--ink); font-weight:600; border-bottom-color:var(--ink); }
 .tabs svg { width:16px; height:16px; flex-shrink:0; stroke:currentColor; fill:none; stroke-width:1.6; }
 main { display:grid; gap:16px; }
@@ -251,6 +252,8 @@ th { font-weight:500; color:var(--muted); }
 #review-page { display:block; width:100%; height:calc(100dvh - 260px); min-height:420px; margin-top:12px; border:1px solid var(--line); border-radius:8px; background:var(--card-solid); }
 #review-bar, #review-list:not(:empty) { margin-top:12px; } #review-bar textarea { width:100%; min-height:96px; padding:8px 10px; font:var(--fs-sm)/1.5 ui-monospace,monospace; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
 .waste { margin-top:12px; } .waste-places { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:12px 28px; } .waste-places section { display:grid; gap:8px; align-content:start; } .waste h3 { margin:0; font-size:var(--fs-md); }
+:is(#pulls, .waste, #review-bar, #memory, #voice) :is(h2:not(.task-title), h3, p) { margin:0; } :is(#pulls, .waste, #review-bar, #memory, #voice) h2 { font-size:var(--fs-lg); } #memory-recent h2:not(:first-child) { margin-top:10px; }
+#review-bar .plan-buttons { align-items:center; } #review-bar select { max-width:260px; }
 .chip-session { color:var(--blue); } .chip-profile { color:var(--green); } .chip-note { color:var(--violet); } .chip-review { color:var(--amber); }
 .memory .note { display:block; margin-top:2px; }
 #memory-form input { flex:1; min-width:180px; padding:7px 10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
