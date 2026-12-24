@@ -3,7 +3,7 @@
 
 Lê só o que já existe na máquina: processos (ps), logs do Codex, do Claude e do Kiro,
 histórico do agy (~/.gemini/antigravity-cli), `ai-memory recent` e `git status` da pasta de cada agente.
-Avisa no desktop (notify-send) quando um agente termina ou fica parado.
+Avisa no desktop quando um agente termina ou fica parado: pelo notify-send ou, no Windows, pela página aberta.
 
 Uso: python3 painel.py            (servidor)
      python3 painel.py --once     (imprime o estado em JSON e sai)
@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fundos
 import navegador
 import terminal
+import wsl
 from dashboard import History, clean_text, decorate, first_request, short, text_of, timestamp
 from fundos import image_type
 
@@ -68,16 +69,18 @@ PRINTS_MAX = 4  # imagens por resposta (o mesmo limite do index.html)
 PRINT_BYTES = 4 * 1024 * 1024  # tamanho de cada imagem (o mesmo limite do index.html)
 PRINTS_TTL = 24 * 3600  # print mais velho que isso é apagado quando chega um novo
 SAID_MAX = 4_000  # caracteres do que o agente disse desde a sua última resposta
+NOTICES_MAX = 5  # avisos guardados para a página mostrar no Windows
 
 _cache: dict[str, tuple[float, dict]] = {}  # sessão do Codex -> (mtime, resumo)
 _state: dict = {'agents': [], 'updated': None}
-_state_changed = threading.Condition()  # também protege _plans, _steps, _step_log, _plans_version e _pages
+_state_changed = threading.Condition()  # também protege _plans, _steps, _step_log, _notices, _plans_version e _pages
 _plans: dict[str, dict] = {}  # id -> plano (plan_hook.py) ou documento (doc_hook.py, com kind 'doc') esperando a decisão na página
 _docs_seen: dict[tuple[str, str], str] = {}  # (sessão, caminho) -> resumo da última versão de um .md mostrada na página
 _docs_approved: dict[str, list[str]] = {}  # sessão -> documentos com "Aprovar e seguir", até o aviso entrar no terminal
 _steps: dict[str, dict] = {}  # id -> passo de teste guiado esperando a resposta na página
 _step_log: dict[str, dict] = {}  # sessão -> agente, projeto e passos já respondidos ("Passos desta sessão")
-_plans_version = 0  # muda quando planos ou passos mudam
+_notices: list[dict] = []  # últimos avisos; só no WSL, onde quem mostra é a página
+_plans_version = 0  # muda quando planos, passos ou avisos mudam
 _pages = 0  # páginas do painel conectadas
 _browser = navegador.Chrome(PORT)
 _wallpapers = fundos.gallery()
@@ -903,6 +906,25 @@ def usage(now: float) -> dict:
             'agy_logged_in': agy_login(), 'agy_quota': agy_quota(now), 'kiro': kiro_usage(now), 'kiro_quota': kiro_quota(now), 'memory': memory_recent()}
 
 
+def announce(title: str, text: str, to: str = '', link: str = '') -> None:
+    """Aviso na área de trabalho. `to` é a aba que ele abre; `link`, o que vem antes do endereço dela no texto do Linux.
+
+    Dentro do WSL não há quem mostre um notify-send: a página mostra, pelo Chrome do Windows, e o clique leva à aba.
+    """
+    if wsl.ON:
+        with _state_changed:
+            _notices.append({'id': time.time_ns() // 1000, 'title': title, 'text': text, 'to': to})
+            del _notices[:-NOTICES_MAX]
+            plans_changed()
+        return
+    if link:
+        text += f'{link}http://127.0.0.1:{PORT}/{to}'
+    try:
+        subprocess.run(['notify-send', '-a', 'Wallcode', title, text], check=False, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # uma falha no desktop não pode interromper a atualização do painel
+
+
 def notify(agent: dict) -> None:
     title = {'terminou': 'terminou', 'interrompido': 'parou sem resumo', 'parado': 'está parado'}[agent['status']]
     if agent.get('activity') == 'waiting':
@@ -912,11 +934,9 @@ def notify(agent: dict) -> None:
     where = agent.get('title') or Path(agent['dir'] or '').name or 'sem pasta'
     if agent.get('reason'):
         where += '\n' + agent['reason']
-    try:
-        subprocess.run(['notify-send', '-a', 'Wallcode', f"{agent['kind']} {title}", where],
-                       check=False, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        pass  # uma falha no desktop não pode interromper a atualização do painel
+    name = agent.get('terminal')
+    to = f'#terminal/{name}' if any(t['name'] == name for t in _terminals) else '#sessoes' if agent.get('pid') else '#historico'
+    announce(f"{agent['kind']} {title}", where, to)
 
 
 def refresh_terminals() -> list[dict]:
@@ -1008,6 +1028,10 @@ def http_response(connection, request):
         return None if trusted(connection, request) else connection.respond(HTTPStatus.FORBIDDEN, 'Recusado.\n')
     if request.path.startswith('/fundos/'):
         return wallpaper_response(connection, request.path)
+    if wsl.ON and request.path == '/entrada':
+        return entry_response(connection, request)
+    if wsl.ON and request.path.startswith('/entrar?'):
+        return enter_response(connection, request)
     if request.path == '/api/state':
         body, kind = json.dumps(_state), 'application/json'
     elif request.path == '/fontes':
@@ -1023,9 +1047,34 @@ def http_response(connection, request):
     return response
 
 
+def entry_response(connection, request):
+    """Entrada de uso único para o windows/abrir. Só para programa do seu usuário: navegador manda Origin ou Sec-Fetch-Site, e o Host
+    barra site de fora que aponte o próprio nome para cá."""
+    browser = any(name in request.headers for name in ('Origin', 'Sec-Fetch-Site'))
+    if browser or request.headers.get('Host') != f'127.0.0.1:{connection.local_address[1]}' or not same_user(connection):
+        return connection.respond(HTTPStatus.FORBIDDEN, 'Recusado.\n')
+    response = connection.respond(HTTPStatus.OK, wsl.new_entry())
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def enter_response(connection, request):
+    """Troca a entrada pelo cookie que libera os terminais. Vencida ou já usada, a página abre do mesmo jeito, mas só mostra."""
+    response = connection.respond(HTTPStatus.SEE_OTHER, '')
+    response.headers['Location'] = '/'  # o navegador mantém o #terminal/x do endereço
+    response.headers['Cache-Control'] = 'no-store'
+    if wsl.use_entry(request.path.partition('chave=')[2]):
+        try:
+            response.headers['Set-Cookie'] = wsl.cookie()
+        except OSError:
+            pass  # sem onde gravar a chave, a página só mostra
+    return response
+
+
 def font_names() -> list[str]:
-    """Fontes instaladas que cobrem português, para a aba Personalização."""
-    names = {line.split(',')[0].replace('\\', '').strip() for line in sh('fc-list', ':lang=pt', 'family').splitlines()}
+    """Fontes para a aba Personalização: as do Windows, se a página estiver nele, ou as instaladas que cobrem português."""
+    names = wsl.font_names() if wsl.ON else set()
+    names = names or {line.split(',')[0].replace('\\', '').strip() for line in sh('fc-list', ':lang=pt', 'family').splitlines()}
     return sorted((n for n in names if n and not re.search(r'["\\;{}<>]', n)), key=str.casefold)
 
 
@@ -1044,12 +1093,13 @@ def wallpaper_response(connection, path: str):
 
 
 def trusted(connection, request) -> bool:
-    """Quem pode abrir e usar terminal: a página do painel, aberta pelo mesmo usuário do Linux.
+    """Quem pode abrir e usar terminal: a página do painel, aberta pelo mesmo usuário do Linux ou, no Windows, pelo atalho dele.
 
     Mais rígido que o `origins` do servidor, que aceita programa local sem Origin: aqui sai um shell.
     """
     port = connection.local_address[1]
-    return request.headers.get('Origin') in (f'http://127.0.0.1:{port}', f'http://localhost:{port}') and same_user(connection)
+    ours = request.headers.get('Origin') in (f'http://127.0.0.1:{port}', f'http://localhost:{port}')
+    return ours and (same_user(connection) or wsl.has_key(request.headers))
 
 
 def same_user(connection) -> bool:
@@ -1100,11 +1150,7 @@ def decide(message, trust: bool = False) -> bool:
 
 
 def notify_plan(entry: dict) -> None:
-    try:
-        subprocess.run(['notify-send', '-a', 'Wallcode', 'Claude mandou um plano para aprovar',
-                        f"{entry['project']}: aprove ou peça ajuste em http://127.0.0.1:{PORT}/#planos"], check=False, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    announce('Claude mandou um plano para aprovar', f"{entry['project']}: aprove ou peça ajuste", '#planos', ' em ')
 
 
 def wait_decision(connection, entry: dict, pending: dict) -> None:
@@ -1275,11 +1321,7 @@ def decide_doc(entry: dict, action: str, follow: bool, comment: str, trust: bool
 
 def notify_docs(entries: list[dict]) -> None:
     what = entries[0]['name'] if len(entries) == 1 else f'{len(entries)} documentos'
-    try:
-        subprocess.run(['notify-send', '-a', 'Wallcode', f'Claude escreveu {what}',
-                        f"{entries[0]['project']}: leia e aprove em http://127.0.0.1:{PORT}/#planos"], check=False, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    announce(f'Claude escreveu {what}', f"{entries[0]['project']}: leia e aprove", '#planos', ' em ')
 
 
 def doc_request(connection) -> None:
@@ -1416,11 +1458,7 @@ def answer_step(message: dict) -> bool:
 
 
 def notify_step(entry: dict) -> None:
-    try:
-        subprocess.run(['notify-send', '-a', 'Wallcode', f"Passo {entry['step']} de {entry['total']} esperando você",
-                        f"{entry['agent']} · {entry['project']}: http://127.0.0.1:{PORT}/#testes"], check=False, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    announce(f"Passo {entry['step']} de {entry['total']} esperando você", f"{entry['agent']} · {entry['project']}", '#testes', ': ')
 
 
 def step_request(connection) -> None:
@@ -1436,7 +1474,7 @@ def step_request(connection) -> None:
 
 
 def terminal_action(connection, message: dict) -> dict:
-    """Abre, encerra, renomeia ou mostra numa janela um terminal, a pedido da página. Devolve o que ela mostra."""
+    """Abre, encerra, renomeia, mostra numa janela ou cola print num terminal, a pedido da página. Devolve o que ela mostra."""
     kind = message.get('type')
     try:
         if not trusted(connection, connection.request):
@@ -1458,6 +1496,15 @@ def terminal_action(connection, message: dict) -> dict:
         elif kind == 'terminal_rename':
             name = message.get('name')
             terminal.set_label(name, message.get('label'))
+        elif kind == 'terminal_print':  # no WSL o agente não lê a área de transferência do Windows: recebe o caminho do arquivo
+            name, prints = terminal.check(message.get('name')), read_prints(message.get('images'))
+            if not prints:
+                raise terminal.TerminalError('A imagem não foi aceita. Cole até 4, em PNG, JPEG, WebP ou GIF, de até 4 MB cada.')
+            try:
+                paths = save_prints(secrets.token_hex(8), prints)
+            except OSError as error:
+                raise terminal.TerminalError('Não foi possível gravar a imagem.') from error
+            terminal.paste_text(name, ' '.join(paths) + ' ')
         else:
             raise terminal.TerminalError('Pedido inválido.')
     except terminal.TerminalError as error:
@@ -1501,7 +1548,7 @@ def terminal_connection(connection) -> None:
     except (OSError, ConnectionClosed):
         pass
     finally:
-        process.terminate()  # solta só este lado: a sessão continua no tmux
+        process.kill()  # solta só este lado: a sessão continua no tmux. Com terminate, ele trava ao se despedir se a tela estiver cheia
         process.wait()
         reader.join()
         os.close(master)
@@ -1653,6 +1700,7 @@ def page(connection) -> None:
     """
     global _pages
     closed = threading.Event()
+    about = {'wsl': wsl.ON, 'control': trusted(connection, connection.request)}  # sem controle, a página só mostra
     with _state_changed:
         _pages += 1
     threading.Thread(target=read_decisions, args=(connection, closed), daemon=True).start()
@@ -1665,11 +1713,12 @@ def page(connection) -> None:
                 plans = [{k: v for k, v in p.items() if k != 'decision'} for p in _plans.values() if not p.get('decision')]
                 steps = [{k: v for k, v in p.items() if k != 'decision'} for p in _steps.values() if not p.get('decision')]
                 step_log = {k: {**v, 'steps': list(v['steps'])} for k, v in _step_log.items()}
-                terminals, wallpapers = _terminals, _wallpapers
+                terminals, wallpapers, notices = _terminals, _wallpapers, list(_notices)
             if closed.is_set():
                 break
             if current is not previous or current_version != version:
-                connection.send(json.dumps({**current, 'plans': plans, 'steps': steps, 'step_log': step_log, 'terminals': terminals, 'wallpapers': wallpapers,
+                connection.send(json.dumps({**current, **about, 'plans': plans, 'steps': steps, 'step_log': step_log, 'notices': notices,
+                                            'terminals': terminals, 'wallpapers': wallpapers,
                                             'page': max(STARTED, INDEX.stat().st_mtime_ns) // 1_000_000}))  # versão da página
                 previous, version = current, current_version
             else:

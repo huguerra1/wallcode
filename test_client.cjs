@@ -362,5 +362,74 @@ assert.equal(sentCount(), beforeRename, 'cancelar não renomeia');
 context.prompt = (text, value) => value + ' 2';
 handlers.click(target({'[data-rename]':{rename:'portal'}}));
 assert.deepEqual(lastSent(), {type:'terminal_rename', name:'portal', label:'e agora? 2'});
-sockets[0].onclose(); assert.equal(timers[0].ms,2000); timers[0].fn(); assert.equal(sockets.length,2);
-console.log('Tela: resumo, filtros, detalhes, ocultação, duração, consumo, recomendação de CLI, plano do Claude, testes guiados, terminal e reconexão — OK');
+// Windows: a página mostra o aviso, manda o print e abre a janela do terminal; no Linux, nada disso muda.
+const toasts = [];
+class Toast { constructor(title, options) { Object.assign(this, options, {title}); toasts.push(this); } close() { this.closed = true; } }
+Toast.permission = 'default';
+Toast.requestPermission = async () => { Toast.permission = 'granted'; };
+let focused = 0;
+const opened = [];
+Object.assign(context, {Notification:Toast, focus() { focused++; }, open:(...args) => { opened.push(args); return {focus() { focused++; }}; },
+    FileReader:class { readAsDataURL(file) { this.result = 'data:image/png;base64,' + file.data; this.onload(); } }});
+const windows = (notices, extra = {}) => sockets[0].onmessage({data:JSON.stringify({agents:[], history:[], plans:[], steps:[], step_log:{}, terminals:[evil], page:1, updated:'w', wsl:true, control:true, notices, ...extra})});
+const old = {id:10, title:'Antigo', text:'x', to:'#sessoes'}, fresh = {id:11, title:'Codex aguardando você', text:'Trocar o botão', to:'#terminal/portal'};
+vm.runInContext('noticed = null', context);
+windows([old], {wsl:false});
+assert.equal(elements['notices-banner'].innerHTML, '', 'no Linux não há o que ligar');
+windows([old]);
+assert.match(elements['notices-banner'].innerHTML, /Os avisos do Windows estão desligados.*data-notices>Ligar avisos/);
+windows([old, fresh]);
+assert.equal(toasts.length, 0, 'sem permissão não tenta mostrar');
+const settle = () => new Promise(done => setImmediate(done));
+(async () => {
+    handlers.click(target({'[data-notices]':{}}));
+    await settle();
+    assert.equal(elements['notices-banner'].innerHTML, '', 'ligado, a faixa sai');
+    windows([old, fresh]);
+    assert.equal(toasts.length, 0, 'aviso de antes não volta');
+    const next = {...fresh, id:12};
+    windows([old, fresh, next]);
+    windows([old, fresh, next]);
+    assert.deepEqual(toasts.map(t => [t.title, t.body, t.tag]), [['Codex aguardando você', 'Trocar o botão', 'wallcode-12']], 'um aviso só, mesmo com a coleta repetida');
+    context.location.hash = '#visao-geral';
+    toasts[0].onclick();
+    assert.deepEqual([context.location.hash, focused, toasts[0].closed], ['#terminal/portal', 1, true], 'o clique traz a janela na aba certa');
+    // print: vai para o painel, que escreve o caminho no terminal; recusado, o motivo fica na barra dele
+    const keys = [], said = [];
+    context.fakeView = {name:'portal', socket:{send:data => keys.push([...data])}, say:text => said.push(text)};
+    vm.runInContext('view = fakeView', context);
+    const shot = (extra = {}) => ({type:'image/png', size:10, data:'UE5H', ...extra});
+    const paste = files => handlers.paste({target:{closest:selector => selector === '#terminal-screen' ? {} : null}, clipboardData:{files, getData:() => ''}, preventDefault(){}, stopPropagation(){}});
+    paste([shot()]);
+    await settle();
+    assert.deepEqual(lastSent(), {type:'terminal_print', name:'portal', images:['UE5H']});
+    const beforeShots = sentCount();
+    for (const files of [[shot({type:'image/bmp'})], [shot({size:5e6})], Array(5).fill(shot())]) paste(files);
+    await settle();
+    assert.equal(sentCount(), beforeShots, 'o que não serve nem sai da página');
+    assert.deepEqual(said, ['Enviando a imagem…', 'Só PNG, JPEG, WebP ou GIF.', 'Cada imagem pode ter até 4 MB.', 'Até 4 imagens por vez.']);
+    context.location.hash = '#terminal/portal';
+    answer({type:'terminal_print', error:'A imagem não foi aceita.'});
+    answer({type:'terminal_print', name:'portal'});
+    assert.deepEqual([said.slice(-2), context.location.hash], [['A imagem não foi aceita.', ''], '#terminal/portal'], 'não sai do terminal');
+    assert.equal(keys.length, 0);
+    // janela só do terminal
+    handlers.click(target({'[data-window]':{window:'portal'}}));
+    assert.deepEqual(opened, [['/?janela=1#terminal/portal', 'wallcode-portal', 'popup,width=1100,height=720']]);
+    assert.equal(sentCount(), beforeShots, 'no Windows quem abre a janela é a página');
+    vm.runInContext('view = null', context);
+    // sem a chave, a página só mostra
+    windows([], {control:false});
+    assert.deepEqual([elements.locked.hidden, vm.runInContext('locked()', context)], [false, true]);
+    windows([]);
+    assert.equal(elements.locked.hidden, true);
+    windows([], {wsl:false, control:false});
+    assert.equal(elements.locked.hidden, true, 'no Linux a faixa não aparece');
+    vm.runInContext('view = fakeView', context);
+    paste([shot()]);
+    assert.deepEqual(keys, [[0x16]], 'no Linux o agente lê a imagem sozinho');
+    vm.runInContext('view = null', context);
+    const timersBefore = timers.length;
+    sockets[0].onclose(); assert.equal(timers[timersBefore].ms,2000); timers[timersBefore].fn(); assert.equal(sockets.length,2);
+    console.log('Tela: resumo, filtros, detalhes, ocultação, duração, consumo, recomendação de CLI, plano do Claude, testes guiados, terminal, Windows e reconexão — OK');
+})().catch(error => { console.error(error); process.exit(1); });

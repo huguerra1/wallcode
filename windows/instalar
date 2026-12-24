@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Cria o atalho do Wallcode na Área de Trabalho e no menu Iniciar do Windows. Pode rodar de novo quando quiser.
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+panel=http://127.0.0.1:8787
+powershell=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+
+fail() {
+    printf '%s\n' "$@" >&2
+    exit 1
+}
+
+grep -qi microsoft /proc/sys/kernel/osrelease || fail 'Isto é para o Windows com WSL. No Linux, veja "Atalho na área de trabalho" em docs/instalacao.md.'
+[ "$(id -u)" != 0 ] || fail 'Rode com o seu usuário, sem sudo: o atalho abre o painel com ele.'
+[ -x "$powershell" ] || fail "Não encontrei o PowerShell em $powershell."
+command -v curl >/dev/null || fail 'Falta o curl: sudo apt install curl'
+[[ $here != *\'* ]] || fail 'O caminho desta pasta tem aspas simples, e o atalho não consegue usá-lo.'
+systemctl --user is-enabled --quiet wallcode 2>/dev/null \
+    || fail 'O serviço do Wallcode não está ligado. Faça antes os passos 1 e 2 de docs/instalacao.md.'
+[[ $(curl -sf --max-time 5 "$panel/entrada" || true) =~ ^[A-Za-z0-9_-]{43}$ ]] \
+    || fail 'O painel não respondeu como esperado. Rode: systemctl --user restart wallcode'
+
+# O ícone vai para o Windows: se o atalho apontasse para dentro do Linux, ele sumiria com o WSL desligado.
+# shellcheck disable=SC2016
+script='
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+trap { [Console]::WriteLine("Não deu certo: " + $_.Exception.Message); exit 1 }
+$folder = Join-Path $env:LOCALAPPDATA "Wallcode"
+New-Item -ItemType Directory -Force $folder | Out-Null
+$icon = Join-Path $folder "wallcode.ico"
+Copy-Item -LiteralPath $env:WC_ICON $icon -Force
+$wslg = @("$env:ProgramFiles\WSL\wslg.exe", "$env:SystemRoot\System32\wslg.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $wslg) { throw "O wslg.exe não apareceu. Atualize o WSL no Windows: wsl --update" }
+$shell = New-Object -ComObject WScript.Shell
+foreach ($place in "Desktop", "Programs") {
+    $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($place)) "Wallcode.lnk"))
+    $link.TargetPath = $wslg
+    $link.Arguments = "-d $env:WC_DISTRO -u $env:WC_USER --cd `"~`" -- " + [char]39 + $env:WC_OPEN + [char]39
+    $link.WorkingDirectory = $env:USERPROFILE
+    $link.IconLocation = "$icon,0"
+    $link.Description = "Seus agentes de código numa parede só"
+    $link.Save()
+    "Atalho criado: " + $link.FullName
+}
+'
+WC_DISTRO=$(wslpath -w / | cut -d'\' -f4) WC_USER=$(id -un) WC_OPEN=$here/abrir WC_ICON=$here/wallcode.ico \
+    WSLENV="${WSLENV:+$WSLENV:}WC_DISTRO:WC_USER:WC_OPEN:WC_ICON/p" \
+    "$powershell" -NoProfile -NonInteractive -EncodedCommand "$(iconv -f UTF-8 -t UTF-16LE <<< "$script" | base64 -w0)" | tr -d '\r'
+echo 'Abra pelo ícone. Na primeira vez, clique em "Ligar avisos" na Visão geral.'

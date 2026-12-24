@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import painel
 import terminal
+import wsl
 
 
 class AgentDetectionTest(unittest.TestCase):
@@ -64,9 +65,9 @@ class AgentDetectionTest(unittest.TestCase):
         self.assertEqual([(p['kind'], p['session_id'], p['server']) for p in painel.processes()], [('claude', talk, False), ('codex', talk, False)])
 
     def test_font_names_are_unique_and_safe(self):
-        with patch.object(painel, 'sh', return_value='Noto Sans,Noto Sans Black\nNoto Sans\nfira Code\nSource Code Pro\\-X\nRuim";}\n\n'):
+        with patch.object(wsl, 'ON', False), patch.object(painel, 'sh', return_value='Noto Sans,Noto Sans Black\nNoto Sans\nfira Code\nSource Code Pro\\-X\nRuim";}\n\n'):
             self.assertEqual(painel.font_names(), ['fira Code', 'Noto Sans', 'Source Code Pro-X'])
-        with patch.object(painel, 'sh', return_value=''):  # sem fontconfig: só o padrão do sistema
+        with patch.object(wsl, 'ON', False), patch.object(painel, 'sh', return_value=''):  # sem fontconfig: só o padrão do sistema
             self.assertEqual(painel.font_names(), [])
 
     def codex_log(self, name, origin='codex-tui', events=(), age=30, project=None, day=None):
@@ -627,12 +628,12 @@ class NotificationTest(unittest.TestCase):
             self.assertEqual(notify.call_count, 2)
 
     def test_missing_desktop_command_does_not_break_collection(self):
-        with patch.object(painel.subprocess, 'run', side_effect=FileNotFoundError):
+        with patch.object(wsl, 'ON', False), patch.object(painel.subprocess, 'run', side_effect=FileNotFoundError):
             painel.notify({**self.agent, 'status': 'parado'})
 
     def test_notification_timeout_does_not_break_collection(self):
-        with patch.object(painel.subprocess, 'run',
-                          side_effect=painel.subprocess.TimeoutExpired('notify-send', 5)):
+        with patch.object(wsl, 'ON', False), patch.object(painel.subprocess, 'run',
+                                                          side_effect=painel.subprocess.TimeoutExpired('notify-send', 5)):
             painel.notify({**self.agent, 'status': 'parado'})
 
 

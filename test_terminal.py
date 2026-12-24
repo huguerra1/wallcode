@@ -186,6 +186,37 @@ class TerminalTest(unittest.TestCase):
         history = History(self.root / 'history.json')
         self.assertNotIn('terminal', history.update({'agents': [agent]})['history'][0])
 
+    def test_page_closes_with_the_terminal_writing(self):
+        (self.root / 'agente').write_text('#!/bin/bash\nwhile :; do printf "\\e[3%dm%0190d\\n" $((RANDOM % 8)) $RANDOM; done\n')
+        name = terminal.open_session('claude', str(self.folder))
+
+        class GonePage:  # fechou: ninguém lê mais a tela, e ela enche enquanto o agente escreve
+            recv = staticmethod(lambda timeout: json.dumps({'name': name, 'cols': 200, 'rows': 60}))
+            close = staticmethod(lambda *reason: None)
+
+            def send(self, data):
+                raise ConnectionClosed(None, None)
+
+            def __iter__(self):
+                time.sleep(.4)
+                return iter(())
+
+        connection = threading.Thread(target=painel.terminal_connection, args=(GonePage(),), daemon=True)
+        connection.start()
+        connection.join(timeout=5)
+        self.assertFalse(connection.is_alive(), 'o painel ficou preso esperando o tmux se despedir')
+        self.assertEqual([s['name'] for s in terminal.sessions()], [name], 'a sessão continua')
+
+    def test_paste_arrives_as_a_paste(self):
+        (self.root / 'agente').write_text("#!/bin/bash\nstty -echo -icanon\nprintf '\\e[?2004hpronto\\n'\nexec cat -v\n")
+        name = terminal.open_session('claude', str(self.folder))
+        wait_for(lambda: 'pronto' in self.screen(name))
+        terminal.paste_text(name, '/tmp/com espaço/1.png\x1b[201~\r ')  # controle não passa: não fecha a colagem nem aperta Enter
+        wait_for(lambda: '^[[200~/tmp/com espa' in self.screen(name) and '/1.png[201~ ^[[201~' in self.screen(name))
+        self.assertNotIn('buffer', terminal.tmux('list-buffers').stdout)
+        with self.assertRaises(terminal.TerminalError):
+            terminal.paste_text('nada', 'x')
+
     def test_oldest_first(self):
         lines = '\n'.join(f'{n}|1|{at}|0|claude||/x||t' for n, at in (('a', 20), ('b', 30), ('c', 10)))
         with patch.object(terminal, 'tmux', return_value=subprocess.CompletedProcess([], 0, lines, '')):

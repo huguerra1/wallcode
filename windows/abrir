@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Abre o Wallcode numa janela do Chrome do Windows e segura o WSL ligado enquanto ele estiver em uso.
+# Quem chama é o atalho criado pelo windows/instalar, com o seu usuário do Linux. A janela do Chrome do Ubuntu ganhava a moldura clara
+# do WSL, gastava a memória dele e impedia que ele devolvesse a RAM ao Windows.
+panel=${PAINEL_ENDERECO:-http://127.0.0.1:8787}
+pause=${PAINEL_PAUSA:-30}
+cd /mnt/c 2>/dev/null || cd /  # programa do Windows reclama quando a pasta atual é do Linux
+
+# O WSL pode ter acabado de ligar: espera o painel subir. Só o seu usuário recebe a entrada, e ela vale uma vez.
+key=$(curl -sf --max-time 5 --retry 40 --retry-delay 1 --retry-connrefused "$panel/entrada")
+[[ $key =~ ^[A-Za-z0-9_-]{43}$ ]] && page="$panel/entrar?chave=$key" || page="$panel/"  # sem o painel, a janela mostra o erro
+
+for browser in "${PAINEL_CHROME:-}" \
+    "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe" \
+    "/mnt/c/Program Files (x86)/Google/Chrome/Application/chrome.exe" \
+    /mnt/c/Users/*/AppData/Local/Google/Chrome/Application/chrome.exe \
+    "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" \
+    "/mnt/c/Program Files/Microsoft/Edge/Application/msedge.exe"; do
+    [ -x "$browser" ] || continue
+    "$browser" "--app=$page" </dev/null >/dev/null 2>&1 &
+    break
+done
+
+# Em uso: alguma página ligada ao painel (01 é conexão aberta) ou algum terminal dele.
+port=$(printf ':%04X' "${panel##*:}")
+in_use() {
+    grep -q "^ *[0-9]*: 0100007F$port [0-9A-F:]* 01 " /proc/net/tcp || tmux -L painel has-session 2>/dev/null
+}
+
+# Para o WSL, janela do Windows não é uso: sem alguém segurando, ele desliga com os agentes dentro. Depois de uns 3 minutos sem página e
+# sem terminal, solta, e a memória volta para o Windows.
+exec 9>"${TMPDIR:-/tmp}/wallcode-ativo"
+flock -n 9 || { sleep "$pause"; exit 0; }  # outra janela já segura, mas sair na hora impediria o Windows de abrir esta
+idle=0
+while [ "$idle" -lt 6 ]; do
+    sleep "$pause" 9>&-
+    if in_use; then idle=0; else idle=$((idle + 1)); fi
+done

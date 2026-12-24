@@ -162,6 +162,12 @@ def type_text(name: str, text: str) -> None:
     tmux('send-keys', '-t', '=' + check(name) + ':', '-l', '--', ''.join(c for c in text if c.isprintable()))
 
 
+def paste_text(name: str, text: str) -> None:
+    """Cola no terminal, sem Enter. Diferente de digitar: o Claude troca o caminho de uma imagem colada pela própria imagem."""
+    target, text = '=' + check(name) + ':', ''.join(c for c in text if c.isprintable())
+    tmux('set-buffer', '-b', 'painel', '--', text, ';', 'paste-buffer', '-p', '-d', '-b', 'painel', '-t', target)
+
+
 def send_line(name: str, text: str) -> None:
     """Escreve e aperta Enter. A pausa evita que o agente leia o Enter como parte de um texto colado."""
     type_text(name, text)

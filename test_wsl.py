@@ -1,0 +1,302 @@
+"""O Wallcode no Windows: a conexão chega como root, e quem libera é a chave do atalho. Pastas temporárias e Chrome falso."""
+import base64
+import http.client
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.sync.client import connect
+
+import painel
+import terminal
+import wsl
+
+PNG = b'\x89PNG\r\n\x1a\nresto'
+CONTROL = ('/terminal', '/navegador', '/fundo')  # o que só a página do dono pode abrir
+FAKE_CHROME = '#!/bin/bash\necho "$*" >> "$(dirname "$0")/abertos"\n'
+FAKE_TMUX = '#!/bin/bash\n[ -e "$(dirname "$0")/terminal-aberto" ]\n'
+
+
+def wait_for(check, seconds=10):
+    end = time.monotonic() + seconds
+    while not (value := check()):
+        if time.monotonic() > end:
+            raise AssertionError('não aconteceu a tempo')
+        time.sleep(.02)
+    return value
+
+
+class WindowsTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for target, name, value in ((wsl, 'ON', True), (wsl, 'KEY', self.root / 'dados' / 'chave'), (wsl, '_entries', {}),
+                                    (painel, 'PRINTS', self.root / 'prints'), (painel, '_notices', [])):
+            self.enterContext(patch.object(target, name, value))
+        with painel._state_changed:
+            painel._state, painel._terminals = {'agents': [], 'updated': 'teste-wsl'}, []
+        self.start()
+
+    def start(self):
+        with socket.create_server(('127.0.0.1', 0)) as free:  # a origem aceita leva a porta: precisa saber antes
+            self.port = free.getsockname()[1]
+        server = painel.create_server(self.port)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), thread.join(timeout=5)))
+        self.origin = f'http://127.0.0.1:{self.port}'
+
+    @staticmethod
+    def as_user(uid):
+        return patch.object(terminal, 'peer_uid', return_value=uid)
+
+    def from_windows(self):
+        return self.as_user(0)
+
+    def get(self, path, headers=None):
+        link = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        self.addCleanup(link.close)
+        link.request('GET', path, headers=headers or {})
+        answer = link.getresponse()
+        return answer, answer.read().decode()
+
+    def enter(self):
+        """O caminho do atalho: a entrada sai para o seu usuário do Linux, e o Chrome do Windows a troca pelo cookie."""
+        entry = self.get('/entrada')[1]
+        with self.from_windows():
+            return entry, self.get('/entrar?chave=' + entry)[0]
+
+    def cookie(self):
+        return self.enter()[1].headers['Set-Cookie'].split(';')[0]
+
+    def connect(self, path, cookie=None, origin=True):
+        return connect(f'ws://127.0.0.1:{self.port}{path}', origin=self.origin if origin is True else origin, proxy=None,
+                       additional_headers={'Cookie': cookie} if cookie else None)
+
+    def refused(self, path, cookie=None, origin=True):
+        with self.assertRaises(InvalidStatus, msg=(path, cookie, origin)) as refusal:
+            self.connect(path, cookie, origin)
+        self.assertEqual(refusal.exception.response.status_code, 403)
+
+    def allowed(self, cookie):
+        with self.connect('/terminal', cookie) as term:  # aceito: agora quem recusa é o terminal, que não existe
+            term.send(json.dumps({'name': 'nada', 'cols': 80, 'rows': 24}))
+            with self.assertRaises(ConnectionClosed) as closed:
+                term.recv(timeout=5)
+        self.assertEqual(closed.exception.rcvd.code, 1008)
+
+    def state(self, cookie=None):
+        with self.connect('/ws', cookie) as page:
+            return json.loads(page.recv(timeout=5))
+
+    # acesso
+
+    def test_the_shortcut_opens_the_terminals(self):
+        entry, answer = self.enter()
+        self.assertEqual((answer.status, answer.headers['Location'], answer.headers['Cache-Control']), (303, '/', 'no-store'))
+        cookie, *flags = answer.headers['Set-Cookie'].split('; ')
+        self.assertEqual(flags, ['Max-Age=31536000', 'Path=/', 'HttpOnly', 'SameSite=Strict'])
+        self.assertEqual(wsl.KEY.stat().st_mode & 0o777, 0o600)
+        with self.from_windows():
+            self.allowed(cookie)
+            self.assertEqual([self.state(cookie)[k] for k in ('wsl', 'control')], [True, True])
+            self.assertEqual([self.state()[k] for k in ('wsl', 'control')], [True, False])
+            again = self.get('/entrar?chave=' + entry)[0]
+        self.assertEqual((again.status, again.headers['Set-Cookie']), (303, None), 'a entrada vale uma vez só')
+
+    def test_without_the_key_windows_is_refused(self):
+        cookie = self.cookie()
+        with self.from_windows():
+            for path in CONTROL:
+                for wrong in (None, 'wallcode=', 'wallcode=' + 'x' * 43, 'outro=' + cookie.partition('=')[2], cookie + 'x'):
+                    self.refused(path, wrong)
+                for origin in (None, 'http://127.0.0.1:1', 'http://site.example'):
+                    self.refused(path, cookie, origin)
+            self.refused('/agente-navegador', cookie, None)  # é de programa do Linux: o cookie não serve
+            with self.connect('/ws') as page:  # lê o estado, mas não mexe em terminal
+                page.send(json.dumps({'type': 'terminal_open', 'agent': 'shell', 'dir': str(self.root)}))
+                while 'terminal_result' not in (answer := json.loads(page.recv(timeout=5))):
+                    pass
+            self.assertIn('Só a página', answer['terminal_result']['error'])
+
+    def test_entry_only_for_a_program_of_the_user(self):
+        for uid in (0, os.getuid() + 1, None):
+            with self.as_user(uid):
+                self.assertEqual(self.get('/entrada')[0].status, 403, uid)
+        for headers in ({'Origin': self.origin}, {'Sec-Fetch-Site': 'same-origin'}, {'Host': f'site.example:{self.port}'}):
+            self.assertEqual(self.get('/entrada', headers)[0].status, 403, headers)
+        self.assertRegex(self.get('/entrada')[1], r'^[\w-]{43}$')
+
+    def test_old_or_invented_entry_does_not_count(self):
+        with patch.object(wsl, 'ENTRY_TTL', -1):
+            expired = self.get('/entrada')[1]
+        for entry in (expired, '', 'inventada'):
+            answer = self.get('/entrar?chave=' + entry)[0]
+            self.assertEqual((answer.status, answer.headers['Set-Cookie']), (303, None), entry)
+        self.get('/entrada')
+        self.assertNotIn(expired, wsl._entries, 'entrada vencida não fica guardada')
+        self.assertFalse(wsl.KEY.exists(), 'sem entrada válida, a chave nem nasce')
+
+    def test_access_survives_a_restart_until_the_key_is_deleted(self):
+        cookie = self.cookie()
+        self.start()
+        with self.from_windows():
+            self.allowed(cookie)
+            wsl.KEY.unlink()
+            self.refused('/terminal', cookie)
+        self.assertNotEqual(self.cookie(), cookie)
+
+    def test_cookies_of_other_local_servers_do_not_get_in_the_way(self):
+        cookie = self.cookie()
+        with self.from_windows():
+            self.allowed(f'sessao={{"a": 1, "b": "x;y"}}; nome=ção; {cookie}; tema="escuro')
+
+    def test_on_linux_the_key_is_worth_nothing(self):
+        cookie = self.cookie()
+        with patch.object(wsl, 'ON', False):
+            self.assertIn('<!doctype html>', self.get('/entrada')[1])
+            with self.from_windows():
+                self.refused('/terminal', cookie)
+                self.assertEqual([self.state(cookie)[k] for k in ('wsl', 'control')], [False, False])
+            self.allowed(None)
+            self.assertEqual([self.state()[k] for k in ('wsl', 'control')], [False, True])
+
+    # avisos
+
+    AGENT = {'kind': 'Codex', 'status': 'parado', 'activity': 'waiting', 'title': 'Trocar o botão', 'dir': '/portal', 'reason': 'Fez uma pergunta', 'pid': 7}
+
+    def announce_all(self):
+        painel.notify(self.AGENT)
+        painel.notify_plan({'project': 'portal'})
+        painel.notify_docs([{'name': 'pr.md', 'project': 'portal'}])
+        painel.notify_docs([{'name': 'a.md', 'project': 'portal'}, {'name': 'b.md', 'project': 'portal'}])
+        painel.notify_step({'step': 2, 'total': 5, 'agent': 'Codex', 'project': 'portal'})
+
+    def test_windows_shows_the_notices_through_the_page(self):
+        with self.connect('/ws') as page, patch.object(painel.subprocess, 'run') as run:
+            self.assertEqual(json.loads(page.recv(timeout=5))['notices'], [])
+            painel.notify_plan({'project': 'portal'})
+            notice = json.loads(page.recv(timeout=5))['notices'][0]
+            self.assertEqual({k: v for k, v in notice.items() if k != 'id'},
+                             {'title': 'Claude mandou um plano para aprovar', 'text': 'portal: aprove ou peça ajuste', 'to': '#planos'})
+            self.announce_all()
+            run.assert_not_called()
+        kept = self.state()['notices']
+        self.assertEqual([n['to'] for n in kept], ['#sessoes', '#planos', '#planos', '#planos', '#testes'], 'só os últimos')
+        self.assertEqual([n['id'] for n in kept], sorted({n['id'] for n in kept}))
+        self.assertLess(kept[-1]['id'], 2 ** 53, 'cabe num número do JavaScript')
+
+    def test_notice_opens_the_place_of_the_session(self):
+        painel._terminals = [{'name': 'portal'}]
+        for agent, to in (({'terminal': 'portal'}, '#terminal/portal'), ({'terminal': 'encerrado'}, '#sessoes'), ({'pid': None}, '#historico')):
+            painel.notify({**self.AGENT, **agent})
+            self.assertEqual(painel._notices[-1]['to'], to)
+
+    def test_linux_still_uses_the_desktop(self):
+        with patch.object(wsl, 'ON', False), patch.object(painel.subprocess, 'run') as run:
+            self.announce_all()
+        self.assertEqual(painel._notices, [])
+        self.assertEqual([call.args[0] for call in run.call_args_list], [['notify-send', '-a', 'Wallcode', *text] for text in (
+            ('Codex aguardando você', 'Trocar o botão\nFez uma pergunta'),
+            ('Claude mandou um plano para aprovar', 'portal: aprove ou peça ajuste em http://127.0.0.1:8787/#planos'),
+            ('Claude escreveu pr.md', 'portal: leia e aprove em http://127.0.0.1:8787/#planos'),
+            ('Claude escreveu 2 documentos', 'portal: leia e aprove em http://127.0.0.1:8787/#planos'),
+            ('Passo 2 de 5 esperando você', 'Codex · portal: http://127.0.0.1:8787/#testes'))])
+
+    # print e fontes
+
+    def test_pasted_print_becomes_a_path_in_the_terminal(self):
+        image = base64.b64encode(PNG).decode()
+
+        def ask(page, images, name='portal'):
+            page.send(json.dumps({'type': 'terminal_print', 'name': name, 'images': images}))
+            while 'terminal_result' not in (answer := json.loads(page.recv(timeout=5))):
+                pass
+            return answer['terminal_result']
+
+        with patch.object(terminal, 'check', self.check), patch.object(terminal, 'paste_text') as typed, patch.object(terminal, 'sessions', return_value=[]):
+            with self.connect('/ws') as page:
+                self.assertEqual(ask(page, [image, image]), {'type': 'terminal_print', 'name': 'portal'})
+                name, text = typed.call_args.args
+                paths = [Path(p) for p in text.split()]
+                self.assertEqual((name, text[-1], [p.name for p in paths]), ('portal', ' ', ['1.png', '2.png']))
+                self.assertEqual([(p.read_bytes(), p.stat().st_mode & 0o777) for p in paths], [(PNG, 0o600)] * 2)
+                for images in ([], None, 'x', [image] * 5, ['!'], [base64.b64encode(b'<svg>').decode()], [3]):
+                    self.assertIn('não foi aceita', ask(page, images)['error'], images)
+                with patch.object(painel, 'PRINT_BYTES', 5):
+                    self.assertIn('não foi aceita', ask(page, [image])['error'])
+                self.assertIn('não está mais aberto', ask(page, [image], 'nada')['error'])
+                with patch.object(painel, 'PRINTS', Path('/proc/nada')):
+                    self.assertIn('gravar', ask(page, [image])['error'])
+            typed.assert_called_once()
+            with self.from_windows(), self.connect('/ws') as page:
+                self.assertIn('Só a página', ask(page, [image])['error'])
+
+    @staticmethod
+    def check(name):
+        if name != 'portal':
+            raise terminal.TerminalError('Esse terminal não está mais aberto.')
+        return name
+
+    def test_fonts_come_from_windows(self):
+        listed = '\ufeffSegoe UI\r\nArial\r\nWingdings 2\r\nSegoe MDL2 Assets\r\nSegoe UI Emoji\r\nMá"fonte\r\n\r\nConsolas\r\n'.encode()
+        with patch.object(wsl.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, listed)):
+            self.assertEqual(json.loads(self.get('/fontes')[1]), ['Arial', 'Consolas', 'Segoe UI'])
+        with patch.object(wsl, 'POWERSHELL', '/nada'), patch.object(painel, 'sh', return_value='Ubuntu,Ubuntu Light\n'):
+            self.assertEqual(painel.font_names(), ['Ubuntu'], 'sem resposta do Windows, valem as do Linux')
+        with patch.object(wsl, 'ON', False), patch.object(wsl, 'font_names') as windows, patch.object(painel, 'sh', return_value='Ubuntu\n'):
+            self.assertEqual(painel.font_names(), ['Ubuntu'])
+            windows.assert_not_called()
+
+    # o atalho
+
+    def open(self, **env):
+        for name, text in (('chrome', FAKE_CHROME), ('tmux', FAKE_TMUX)):
+            (self.root / name).write_text(text)
+            (self.root / name).chmod(0o755)
+        process = subprocess.Popen([Path(__file__).with_name('windows') / 'abrir'], stdout=subprocess.DEVNULL, env={
+            'PATH': f'{self.root}:/usr/bin:/bin', 'HOME': str(self.root), 'TMPDIR': str(self.root), 'PAINEL_CHROME': str(self.root / 'chrome'),
+            'PAINEL_ENDERECO': self.origin, 'PAINEL_PAUSA': '.05', **env})
+        self.addCleanup(lambda: (process.kill(), process.wait()))
+        return process
+
+    def opened(self):
+        try:
+            return (self.root / 'abertos').read_text().splitlines()
+        except OSError:
+            return []
+
+    def test_shortcut_opens_chrome_and_holds_wsl_while_in_use(self):
+        with self.connect('/ws'):
+            process = self.open()
+            page, = wait_for(self.opened)
+            self.assertRegex(page, rf'^--app={self.origin}/entrar\?chave=[\w-]{{43}}$')
+            with self.from_windows():
+                self.assertIn('wallcode=', self.get(page.partition(self.origin)[2])[0].headers['Set-Cookie'])
+            time.sleep(.8)
+            self.assertIsNone(process.poll(), 'com a página aberta, segura o WSL')
+            second = self.open(PAINEL_PAUSA='.6')
+            wait_for(lambda: len(self.opened()) == 2)
+            self.assertIsNone(second.poll(), 'sair logo depois de chamar o Chrome faz o Windows desistir de abrir')
+            self.assertEqual(second.wait(timeout=5), 0, 'a segunda janela não segura de novo')
+            (self.root / 'terminal-aberto').touch()
+        time.sleep(.8)
+        self.assertIsNone(process.poll(), 'com terminal aberto, segura mesmo sem página')
+        (self.root / 'terminal-aberto').unlink()
+        self.assertEqual(process.wait(timeout=5), 0, 'sem página e sem terminal, solta')
+
+    def test_shortcut_opens_even_when_the_panel_is_strange(self):
+        with patch.object(wsl, 'ON', False):  # painel de antes: responde a página no lugar da entrada
+            self.open()
+            self.assertEqual(wait_for(self.opened), [f'--app={self.origin}/'])
+
+
+if __name__ == '__main__':
+    unittest.main()

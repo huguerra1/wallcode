@@ -8,11 +8,13 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 from websockets.sync.client import connect
 import fundos
 import navegador
 import painel
 import terminal
+import wsl
 from test_fundos import GIF, MP4, WEBM
 from test_navegador import Site
 from dashboard import decorate
@@ -169,6 +171,85 @@ def check_terminal(root, evaluate, wait, click, command, width, screenshot):
     evaluate("location.hash='#terminal/loja'")
     wait("document.getElementById('terminal-bar').textContent.includes('não está mais aberto')")
     evaluate("location.hash='#visao-geral'")
+
+
+def check_windows(root, evaluate, wait, click, command, width, screenshot):
+    """A janela do Chrome do Windows: a conexão chega como root, e só a entrada do atalho libera os terminais."""
+    site = 'http://127.0.0.1:8799'
+    shown = lambda: terminal.tmux('capture-pane', '-p', '-J', '-t', '=loja:').stdout
+
+    def on_screen(text):
+        for _ in range(80):
+            if text in shown():
+                return
+            time.sleep(.1)
+        raise AssertionError((text, shown()))
+
+    def go(path):
+        command('Page.navigate', {'url': 'about:blank'})  # sem isto, mudar só o # não recarrega a página
+        command('Page.navigate', {'url': site + path})
+        wait("typeof latest === 'object' && latest?.updated")
+
+    terminal.open_session('claude', str(root / 'loja'))
+    on_screen('agente pronto')
+    painel.refresh_terminals()
+    width(1366)
+    with patch.object(wsl, 'ON', True), patch.object(wsl, 'KEY', root / 'chave'), patch.object(terminal, 'peer_uid', lambda *ports: 0):
+        # aberta sem o atalho: explica, em vez de tentar para sempre
+        go('/#terminal/loja')
+        wait("document.getElementById('locked').checkVisibility()")
+        wait("document.getElementById('terminal-bar').textContent.includes('sem acesso a este terminal')")
+        screenshot('windows-sem-acesso.png', beyond=False)
+        evaluate("location.hash='#navegador'")
+        wait("document.getElementById('web-empty').textContent.includes('não abriu')")
+        # pelo atalho: a entrada vira cookie, some do endereço e leva ao terminal pedido
+        for permission, setting in (('notifications', 'prompt'), ('clipboard-read', 'granted'), ('clipboard-write', 'granted')):
+            command('Browser.setPermission', {'origin': site, 'permission': {'name': permission}, 'setting': setting})
+        go('/entrar?chave=' + wsl.new_entry() + '#terminal/loja')
+        assert evaluate('location.href') == site + '/#terminal/loja', evaluate('location.href')
+        assert evaluate('document.cookie') == '', 'o cookie não pode ficar ao alcance da página'
+        wait("document.querySelector('.xterm-rows')?.textContent.includes('agente pronto')")
+        assert not evaluate("document.getElementById('locked').checkVisibility()")
+        # print: o caminho do arquivo é escrito no terminal
+        evaluate("""(() => { const c = document.createElement('canvas'); c.width = 40; c.height = 20; const b = atob(c.toDataURL('image/png').split(',')[1]);
+            const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(b, x => x.charCodeAt(0))], 'p.png', {type:'image/png'}));
+            document.querySelector('#terminal-screen textarea').dispatchEvent(new ClipboardEvent('paste', {clipboardData:d, bubbles:true, cancelable:true})); })()""")
+        on_screen('/1.png')
+        saved = Path(next(part for part in shown().split() if part.endswith('/1.png')))
+        assert saved.parent.parent == painel.PRINTS and saved.read_bytes().startswith(b'\x89PNG'), saved
+        wait("view.status === ''")
+        # copiar dentro do tmux chega à área de transferência
+        command('Page.bringToFront')
+        terminal.tmux('set-buffer', '-w', 'copiado: ação ✓')
+        wait("(navigator.clipboard.readText().then(t => { window.copied = t; }), window.copied === 'copiado: ação ✓')")
+        # Abrir janela: só o terminal, sem abas, e sem mexer no arranjo da principal
+        evaluate("(real => { window.open = (...args) => window.other = real.apply(window, args); })(window.open)")
+        spot = json.loads(evaluate("(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('#terminal-bar [data-window]').getBoundingClientRect())"))
+        for kind in ('mousePressed', 'mouseReleased'):  # clique de verdade: sem ele o Chrome bloqueia a janela
+            command('Input.dispatchMouseEvent', {'type': kind, 'x': spot[0], 'y': spot[1], 'button': 'left', 'clickCount': 1})
+        wait("window.other?.document.querySelector('.xterm-rows')?.textContent.includes('agente pronto')")
+        inside = "Array.from(other.document.querySelectorAll('.topbar, .terminal-bar > a, .term-tabs, [data-window]')).some(e => e.checkVisibility())"
+        assert not evaluate(inside), 'a janela do terminal mostrou as abas'
+        wait("other.document.title === 'loja · Wallcode' && other.document.querySelector('.xterm-screen').getBoundingClientRect().height > other.innerHeight - 90")
+        before = evaluate("localStorage.getItem('painel:layout')")
+        evaluate("other.document.querySelector('[data-beside]').click()")
+        wait("other.document.querySelectorAll('.pane').length === 2")
+        assert evaluate("localStorage.getItem('painel:layout')") == before, 'a janela do terminal mudou o arranjo da principal'
+        evaluate('other.close()')
+        # avisos: pede a permissão na Visão geral e some depois de ligado
+        evaluate("location.hash='#visao-geral'")
+        wait("document.querySelector('#notices-banner [data-notices]')?.checkVisibility()")
+        for value in (390, 1366):
+            width(value)
+            assert evaluate("document.documentElement.scrollWidth <= window.innerWidth"), value
+        screenshot('windows-avisos.png', beyond=False)
+        command('Browser.setPermission', {'origin': site, 'permission': {'name': 'notifications'}, 'setting': 'granted'})
+        evaluate("(Real => { window.toasts = []; window.Notification = class { static permission = Real.permission; constructor(title, options) { toasts.push({title, ...options}); } }; })(Notification)")
+        painel.announce('Codex aguardando você', 'Trocar o botão', '#terminal/loja')
+        wait("toasts.length === 1 && toasts[0].title === 'Codex aguardando você' && !document.querySelector('[data-notices]')")
+    terminal.close_session('loja')
+    painel.refresh_terminals()
+    go('/')
 
 
 def check_panes(evaluate, wait, click, command, width, screenshot, events, update):
@@ -710,6 +791,7 @@ def run():
     painel._state = state
     painel.PRINTS = root / 'prints'
     painel.notify_step = lambda entry: None
+    wsl.ON = False  # o resto do teste é a página no Linux; check_windows liga
     terminal.SOCKET, terminal.SCOPE = f'painel-chrome-{os.getpid()}', []  # nunca o tmux de verdade
     navegador.PROFILE = root / 'navegador'
     fundos.FOLDER = root / 'fundos'
@@ -868,6 +950,7 @@ def run():
             check_text(evaluate, wait, click, command, width, screenshot)
             check_web(evaluate, wait, click, command, width, screenshot)
             check_terminal(root, evaluate, wait, click, command, width, screenshot)
+            check_windows(root, evaluate, wait, click, command, width, screenshot)
             assert not [e for e in events if e.get('method')=='Runtime.exceptionThrown']
             assert not [e for e in events if e.get('method')=='Network.requestWillBeSent' and '/api/state' in e.get('params',{}).get('request',{}).get('url','')]
             print('Chrome: filtros, resumo, estados, detalhes preservados, histórico, ocultação e persistência: OK')
@@ -879,6 +962,7 @@ def run():
             print('Textos: fonte, cor por tema, tamanho até 150%, divisões, recarregar e voltar ao padrão: OK')
             print('Navegador: abre ao lado do passo, clica, digita com acento, lista, confirm, F5, print no passo, volta ao recarregar: OK')
             print('Terminal: abre o devtator, digita, F3, F5, Shift+Enter, print, sai e volta, encerra: OK')
+            print('Windows: sem acesso fora do atalho, entrada, print, cópia, janela do terminal e avisos: OK')
             print('Capturas: '+str(root))
     finally:
         browser.terminate()

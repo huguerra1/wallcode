@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wallcode</title>
+<meta name="theme-color" content="#f5f5f5" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#121212" media="(prefers-color-scheme:dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2317172e'/%3E%3Crect x='2' y='2' width='18' height='8' rx='2.5' fill='%23fb8b5e'/%3E%3Crect x='22' y='2' width='8' height='8' rx='2.5' fill='%235b5b73'/%3E%3Crect x='2' y='12' width='8' height='8' rx='2.5' fill='%235b5b73'/%3E%3Crect x='12' y='12' width='18' height='8' rx='2.5' fill='%2360a5fa'/%3E%3Crect x='2' y='22' width='18' height='8' rx='2.5' fill='%232dd4bf'/%3E%3Crect x='22' y='22' width='8' height='8' rx='2.5' fill='%23a78bfa'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/xterm.css">
 <style>
 /* Visual sóbrio de IDE: cinzas neutros, cor só para estado e para o ponto de cada agente. */
@@ -228,7 +230,10 @@ th { font-weight:500; color:var(--muted); }
 .error { color:var(--red); }
 .plans { display:grid; gap:12px; }
 .nav-count { min-width:20px; padding:0 6px; border-radius:999px; font-size:var(--fs-xs); font-weight:600; text-align:center; color:var(--amber); background:var(--amber-bg); }
-#plans-banner:empty { display:none; }
+:is(#plans-banner, #notices-banner):empty { display:none; }
+#locked { margin-bottom:12px; } .split-on #locked { margin:8px; }
+/* Abrir janela, no Windows: a mesma página, só com o terminal */
+.in-window :is(.topbar, .terminal-bar > a, .term-tabs, [data-window]) { display:none; }
 .plan-banner { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:10px 16px; border:1px solid var(--line); border-left:3px solid var(--amber); border-radius:8px; background:var(--card); font-size:var(--fs-md); }
 .plan-banner strong { color:var(--amber); }
 .plan-banner a, .plan-back { color:var(--ink); font-size:var(--fs-md); text-decoration:underline; text-underline-offset:3px; }
@@ -294,7 +299,9 @@ th { font-weight:500; color:var(--muted); }
     <button type="button" data-layout="testes navegador">Testes + Navegador</button><button type="button" data-layout="terminal navegador">Terminal + Navegador</button><button type="button" data-layout="terminal planos">Terminal + Aprovações</button><button type="button" data-layout="">Uma página só</button>
     <p class="note">Ou arraste uma aba para a borda onde ela deve abrir.</p></div></details></header>
 <div class="shell">
+<div id="locked" class="plan-banner" role="status" hidden>Esta janela não abre os terminais nem o Navegador. Para usar os dois, abra o Wallcode pelo ícone do Windows, criado por <code>windows/instalar</code>.</div>
 <main>
+    <section id="notices-banner" data-tab="visao-geral" aria-label="Avisos do Windows"></section>
     <section id="plans-banner" data-tab="visao-geral" aria-live="polite"></section>
     <section id="overview" class="overview" data-tab="visao-geral" aria-label="Resumo das sessões e recomendação de CLI"></section>
     <section class="filters" data-tab="sessoes historico" aria-label="Filtros">
@@ -668,7 +675,8 @@ function sessionPlan(a) {
 let terminals = [];
 let projectList = '';
 let closing = null;  // terminal com o primeiro clique em Encerrar
-let view = null;  // terminal desenhado na página: {name, term, socket, observer, timer}
+let view = null;  // terminal desenhado na página: {name, term, socket, observer, timer, say}
+const locked = () => latest?.wsl && latest.control === false;  // no Windows, fora do ícone: o painel não libera terminal nem navegador
 const terminalHash = name => '#terminal/' + encodeURIComponent(name);
 const terminalAgent = name => (latest?.agents || []).find(a => a.terminal === name && !a.parent);
 const terminalLabel = name => terminals.find(t => t.name === name)?.label || name;  // primeiro pedido ou o nome que você deu
@@ -715,6 +723,8 @@ function openTerminal(request) {
 }
 function terminalResult(result) {
     if (result.type === 'terminal_open') setOpening(false);
+    if (result.type === 'terminal_print') { view?.say(result.error || ''); return; }  // o aviso fica no terminal, sem sair dele
+    if (inWindow && result.type === 'terminal_close' && !result.error) { globalThis.close(); return; }
     if (result.error) {
         terminalError(result.error);
         if (location.hash !== '#terminal') location.hash = '#terminal';  // o aviso mora na lista
@@ -739,17 +749,24 @@ function enterTerminal(name) {
         return;
     }
     const box = document.getElementById('terminal-screen');
-    const term = new Terminal({fontSize:14, fontFamily:'"JetBrains Mono","Ubuntu Mono","DejaVu Sans Mono",monospace', scrollback:0, cursorBlink:true, theme:{background:'#121212'}});
+    const term = new Terminal({fontSize:14, fontFamily:'"JetBrains Mono","Ubuntu Mono","DejaVu Sans Mono","Cascadia Mono",monospace', scrollback:0, cursorBlink:true, theme:{background:'#121212'}});
     const fit = new FitAddon.FitAddon();
     const bytes = new TextEncoder();
     const mine = view = {name, term, status:'conectando…', timer:null};
     const send = data => { if (mine.socket.readyState === 1) mine.socket.send(data); };
-    const status = text => { mine.status = text; if (view === mine) renderTerminals(); };
+    const status = mine.say = text => { mine.status = text; if (view === mine) renderTerminals(); };
     term.loadAddon(fit);
     term.open(box);
     fit.fit();
     term.onData(data => send(bytes.encode(data)));
     term.onResize(size => send(JSON.stringify(size)));
+    // No Windows, copiar de dentro do Claude, do devtator ou do tmux (OSC 52). No Linux, fica como sempre foi. Só escreve: quem pede para ler a área de transferência fica sem resposta.
+    term.parser.registerOscHandler(52, data => {
+        if (!latest?.wsl) return false;
+        const text = data.slice(data.indexOf(';') + 1);
+        if (text && text !== '?') try { navigator.clipboard.writeText(new TextDecoder().decode(Uint8Array.from(atob(text), c => c.charCodeAt(0)))).catch(() => {}); } catch {}
+        return true;
+    });
     term.attachCustomKeyEventHandler(e => {
         const ctrl = e.ctrlKey && !e.altKey && !e.metaKey;
         if (ctrl && e.code === 'KeyV') return false;  // o navegador cola, e o xterm recebe o texto
@@ -773,6 +790,7 @@ function enterTerminal(name) {
         ws.onmessage = e => term.write(new Uint8Array(e.data));
         ws.onclose = e => {
             if (e.code === 1008) { status(e.reason || 'terminal encerrado'); return; }
+            if (locked()) { status('sem acesso a este terminal'); return; }
             status('reconectando…');  // o painel reiniciou ou a sessão acabou: a próxima tentativa diz qual
             mine.timer = setTimeout(dial, 1000);
         };
@@ -784,11 +802,28 @@ function enterTerminal(name) {
 document.addEventListener('contextmenu', e => {
     if (view && !e.shiftKey && e.target.closest?.('#terminal-screen')) { e.preventDefault(); e.stopPropagation(); }
 }, true);
-// Print na área de transferência: o agente lê a imagem sozinho quando recebe o Ctrl+V.
+// No Windows, a página manda a imagem, e o painel escreve o caminho dela no terminal.
+async function pastePrints(mine, files) {
+    const problem = files.some(f => !SHOT_TYPES.includes(f.type)) ? 'Só PNG, JPEG, WebP ou GIF.' : files.some(f => f.size > SHOT_BYTES) ? 'Cada imagem pode ter até 4 MB.'
+        : files.length > SHOTS_MAX ? `Até ${SHOTS_MAX} imagens por vez.` : socket?.readyState !== 1 ? 'Sem conexão com o painel.' : '';
+    mine.say(problem || 'Enviando a imagem…');
+    if (problem) return;
+    try {
+        const images = await Promise.all(files.map(file => new Promise((done, fail) => {
+            const reader = new FileReader();
+            reader.onload = () => done(reader.result.split(',')[1]);
+            reader.onerror = fail;
+            reader.readAsDataURL(file);
+        })));
+        socket.send(JSON.stringify({type:'terminal_print', name:mine.name, images}));
+    } catch { mine.say('Não deu para ler a imagem.'); }
+}
+// Print na área de transferência. No Linux, o agente lê a imagem sozinho quando recebe o Ctrl+V; no WSL, ele não enxerga a do Windows.
 document.addEventListener('paste', e => {
     if (!view || !e.target.closest?.('#terminal-screen') || !e.clipboardData?.files.length || e.clipboardData.getData('text/plain')) return;
     e.preventDefault();
     e.stopPropagation();
+    if (latest?.wsl) { pastePrints(view, [...e.clipboardData.files]); return; }
     view.socket.send(new Uint8Array([0x16]));
 }, true);
 // Retomar: só conversa do Claude e do Codex, com o id completo, e nunca a de um subagente.
@@ -844,7 +879,21 @@ function render(state) {
     document.getElementById('updated').className = state.error ? 'updated error' : 'updated fine';
     document.getElementById('updated').textContent = state.error ? `Erro na coleta: ${state.error}` : `atualizado ${state.updated ?? ''}`;
     document.getElementById('restore-hidden').disabled = hidden.size === 0;
-    if (!inPane) document.title = `(${count('working')}) Wallcode${steps.length ? ' · passo de teste esperando você' : plans.length ? ` · ${plans.length} para aprovar` : count('waiting') ? ' · aguardando você' : ''}`;
+    if (inWindow && view) document.title = `${terminalLabel(view.name)} · Wallcode`;
+    else if (!inPane) document.title = `(${count('working')}) Wallcode${steps.length ? ' · passo de teste esperando você' : plans.length ? ` · ${plans.length} para aprovar` : count('waiting') ? ' · aguardando você' : ''}`;
+}
+// Dentro do WSL não há central de avisos: quem mostra é a página, pelo Chrome do Windows, aberta ou minimizada.
+let noticed = null;  // último aviso já visto; null até a primeira resposta, para não repetir os antigos ao abrir
+function showNotices(state) {
+    const list = state.notices || [], news = noticed === null ? [] : list.filter(n => n.id > noticed), permission = globalThis.Notification?.permission;
+    noticed = Math.max(noticed ?? 0, ...list.map(n => n.id));
+    setHtml('notices-banner', state.wsl && permission === 'default' ? '<div class="plan-banner"><span>Os avisos do Windows estão desligados.</span><button type="button" data-notices>Ligar avisos</button></div>' : '');
+    document.getElementById('locked').hidden = !locked() || inPane;
+    if (permission !== 'granted' || inPane || inWindow) return;
+    for (const n of news) {
+        const shown = new Notification(n.title, {body:n.text, tag:'wallcode-' + n.id});  // com a mesma marca, duas janelas mostram um aviso só
+        shown.onclick = () => { shown.close(); globalThis.focus(); if (n.to) location.hash = n.to; };
+    }
 }
 let pageVersion = null;  // versão do index.html que esta página carregou
 function receive(state) {
@@ -866,6 +915,7 @@ function receive(state) {
     for (const box of [shots, shotError, carry.shots]) for (const id of Object.keys(box)) if (!steps.some(st => st.id === id)) delete box[id];
     if (failOpen && !steps.some(st => st.id === failOpen)) failOpen = null;
     render(state);
+    showNotices(state);
     renderPlanCount();
     renderStepCount();
     renderWeb();
@@ -972,6 +1022,7 @@ document.addEventListener('click', e => {
     const besideButton = e.target.closest('[data-beside]');
     if (besideButton) { shell().beside(webHash(besideButton.dataset.webName, besideButton.dataset.beside), globalThis); return; }
     if (e.target.closest('[data-reload]')) { location.reload(); return; }
+    if (e.target.closest('[data-notices]')) { Notification.requestPermission().then(() => showNotices(latest)); return; }
     const resume = e.target.closest('[data-resume]');
     if (resume) { openTerminal({agent:resume.dataset.agentId, dir:resume.dataset.dir, resume:resume.dataset.resume}); return; }
     const rename = e.target.closest('[data-rename]')?.dataset.rename;
@@ -981,7 +1032,12 @@ document.addEventListener('click', e => {
         return;
     }
     const windowButton = e.target.closest('[data-window]');
-    if (windowButton) { socket?.send(JSON.stringify({type:'terminal_window', name:windowButton.dataset.window})); return; }
+    if (windowButton) {
+        const name = windowButton.dataset.window;
+        if (latest?.wsl) globalThis.open('/?janela=1' + terminalHash(name), 'wallcode-' + name, 'popup,width=1100,height=720')?.focus();  // no Windows, a janela é do Chrome
+        else socket?.send(JSON.stringify({type:'terminal_window', name}));
+        return;
+    }
     const end = e.target.closest('[data-end]')?.dataset.end || null;
     const confirmed = end && end === closing;
     if (end || closing) { closing = confirmed ? null : end; renderTerminals(); }  // clicar em outro lugar desiste
@@ -1059,7 +1115,7 @@ function enterWeb(name, url) {
         };
         ws.onclose = e => {
             if (web !== mine || mine.closed) return;
-            if (e.code === 1008) { mine.closed = e.reason || 'O navegador não abriu.'; renderWeb(); return; }
+            if (e.code === 1008 || locked()) { mine.closed = e.reason || 'O navegador não abriu.'; renderWeb(); return; }
             mine.lost = true;
             renderWeb();
             mine.timer = setTimeout(mine.dial, 1000);
@@ -1254,6 +1310,8 @@ document.addEventListener('paste', e => {
 // Divisões, como no VS Code. Cada uma é o próprio painel num iframe (/?divisao=1#testes): os módulos já se guiam pelo endereço.
 // O arranjo é uma árvore: {id, hash} na ponta; {dir:'row'|'col', at, a, b} divide, com `at` de 0 a 1.
 const inPane = location.search === '?divisao=1' && parent !== globalThis;
+const inWindow = location.search === '?janela=1';  // a janela de um terminal só, no Windows
+const saveLayout = value => { if (!inWindow) save('layout', value); };  // ela não mexe no arranjo da principal
 const PANES_MAX = 4, PANE_MIN = 220, BAR = 6, NARROW = 900;
 const leaves = node => !node ? [] : node.id ? [node] : [...leaves(node.a), ...leaves(node.b)];
 const splitLeaf = (node, id, dir, before, leaf) => node.id
@@ -1370,7 +1428,7 @@ function placePanes() {
         Object.assign(el.style, {left:bar.x + 'px', top:bar.y + 'px', width:bar.w + 'px', height:bar.h + 'px'});
     });
     old.slice(bars.length).forEach(el => el.remove());
-    save('layout', {tree:layout, active:current.findIndex(l => l.id === activePane)});
+    saveLayout({tree:layout, active:current.findIndex(l => l.id === activePane)});
     const module = current.find(l => l.id === activePane).hash.slice(1).split('/')[0];
     document.querySelectorAll('nav a').forEach(a => a.getAttribute('href') === '#' + module ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
@@ -1393,7 +1451,7 @@ function setLayout(tree, active) {
     for (const el of panesBox.querySelectorAll('.pane')) if (paneWindow(el.dataset.pane)) collectDrafts(paneWindow(el.dataset.pane));
     panesBox.replaceChildren();
     zoomed = null;
-    save('layout', null);
+    saveLayout(null);
     handDrafts(globalThis);
     history.replaceState(null, '', tree?.hash || '#visao-geral');
     showTab();
@@ -1761,9 +1819,10 @@ function showTab() {
 }
 addEventListener('hashchange', showTab);
 if (inPane) document.body.classList.add('in-pane');
+if (inWindow) document.body.classList.add('in-window');
 showWallpaper();
 showLook();
-const saved = inPane ? null : load('layout', null), savedTree = saved && readLayout(saved.tree);
+const saved = inPane || inWindow ? null : load('layout', null), savedTree = saved && readLayout(saved.tree);
 if (savedTree && !savedTree.id) {
     const wanted = location.hash;
     setLayout(savedTree, leaves(savedTree)[saved.active]?.id);
