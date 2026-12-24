@@ -504,8 +504,9 @@ def check_frost(evaluate, wait, click, command, themes):
     command('Page.reload')
     wait(f"typeof latest === 'object' && latest?.wsl && {has}")
     for theme in themes:
+        evaluate('window.frostBefore = {...frost}')  # a chave troca na hora; a imagem, só depois do desfoque
         command('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': theme}]})
-        wait(f"{has} && frost.url && frost.key.endsWith('{theme}')")
+        wait(f"{has} && frost.url && frost.key.endsWith('{theme}') && (frost.key === frostBefore.key || frost.url !== frostBefore.url)")
         # a imagem respeita o limite que o --worst promete, ou a conta de contraste abaixo não valeria
         evaluate("""(() => { window.tones = null; const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = 160; c.height = 90;
             const p = c.getContext('2d'); p.drawImage(i, 0, 0); const d = p.getImageData(0, 0, 160, 90).data, all = [];
