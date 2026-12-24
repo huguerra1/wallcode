@@ -764,6 +764,12 @@ def check_text(evaluate, wait, click, command, width, screenshot):
     assert evaluate("document.getElementById('text-warning').textContent") == ''
     assert evaluate("(n => n.scrollWidth <= n.clientWidth || document.getElementById('updated').clientWidth < 5)(document.querySelector('.tabs'))"), 'a hora tomou o lugar das abas'
     screenshot('textos-150.png', beyond=False)
+    change('size', 50)
+    assert style('fontSize') == '8.5px', style('fontSize')
+    screenshot('textos-50.png', beyond=False)
+    evaluate("look = readLook(); showLook()")
+    assert style('fontSize') == '8.5px', 'o tamanho mínimo não ficou salvo'
+    change('size', 150)
     for value in (1366, 880, 390):
         width(value)
         for tab in ('visao-geral', 'terminal', 'testes', 'personalizacao'):

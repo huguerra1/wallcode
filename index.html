@@ -372,7 +372,7 @@ th { font-weight:500; color:var(--muted); }
         <h2>Textos</h2>
         <div class="wall-sliders"><label>Fonte<select id="text-font"><option value="">Padrão do sistema</option></select></label>
         <label>Cor<output id="text-theme"></output><input type="color" id="text-color"></label>
-        <label>Tamanho<output id="text-size-out"></output><input type="range" id="text-size" min="80" max="150" step="5"></label></div>
+        <label>Tamanho<output id="text-size-out"></output><input type="range" id="text-size" min="50" max="150" step="5"></label></div>
         <p id="text-warning" class="stale" role="status"></p>
         <div class="wall-row"><button type="button" id="text-reset">Voltar ao padrão</button><span class="note">O terminal e os trechos de código têm fonte própria e não mudam de fonte.</span></div>
     </section>
@@ -1640,7 +1640,7 @@ const darkTheme = globalThis.matchMedia?.('(prefers-color-scheme:dark)');
 const theme = () => darkTheme?.matches ? 'dark' : 'light';
 function readLook() {
     const {font, size, dark, light} = load('text', {}), color = c => /^#[0-9a-f]{6}$/i.test(c) ? c : null;
-    return {font:typeof font === 'string' && /^[^"\\;{}<>]{1,80}$/.test(font) ? font : '', size:Number.isFinite(size) ? Math.max(80, Math.min(150, size)) : 100, dark:color(dark), light:color(light)};
+    return {font:typeof font === 'string' && /^[^"\\;{}<>]{1,80}$/.test(font) ? font : '', size:Number.isFinite(size) ? Math.max(50, Math.min(150, size)) : 100, dark:color(dark), light:color(light)};
 }
 let look = readLook();
 function contrast(a, b) {

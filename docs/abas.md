@@ -175,7 +175,7 @@ funciona igual. No WSL, vale também o ai-memory instalado no Windows.
   desfocado atrás do texto. Com vídeo, o desfoque usa o primeiro quadro e fica parado.
 - **Suavizar fundo:** controla quanto da imagem aparece.
 - **Transparência do painel:** controla os cartões. Muito alta, atrapalha a leitura.
-- **Textos:** fonte, cor por tema e tamanho, de 80% a 150%.
+- **Textos:** fonte, cor por tema e tamanho, de 50% a 150%.
 
 A galeria é a mesma em qualquer janela, e a escolha é de cada navegador. O terminal e a página aberta no Navegador continuam opacos.
 
