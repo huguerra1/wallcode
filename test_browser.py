@@ -637,7 +637,8 @@ def check_wallpaper(root, evaluate, wait, click, command, width, screenshot):
     width(1366)
     # galeria cheia: uma fileira (duas na tela estreita), com o fundo em uso sempre à vista, e o resto em "Ver todos"
     assert not evaluate("document.getElementById('wall-more').checkVisibility()"), 'botão sem nada escondido'
-    evaluate("window.wallBefore = [wallpapers, wall]; wallpapers = [...wallpapers, ...Array.from({length:19}, (_, i) => ({id:i.toString(16).padStart(16, '0'), video:false}))]; wall = {...wall, id:wallpapers[2].id}; showWallpaper()")
+    # uma atualização do painel no meio devolveria a lista verdadeira: elas esperam até o fim deste trecho
+    evaluate("window.wallBefore = [wallpapers, wall]; window.realReceive = receive; receive = () => {}; wallpapers = [...wallpapers, ...Array.from({length:19}, (_, i) => ({id:i.toString(16).padStart(16, '0'), video:false}))]; wall = {...wall, id:wallpapers[2].id}; showWallpaper()")
     seen = lambda: json.loads(evaluate("JSON.stringify([...document.querySelectorAll('.wall')].map((e, i) => e.checkVisibility() ? i : -1).filter(i => i >= 0))"))
     rows = lambda: evaluate("new Set([...document.querySelectorAll('.wall')].filter(e => e.checkVisibility()).map(e => e.offsetTop)).size")
     for value, lines in ((1366, 1), (390, 2), (1366, 1)):
@@ -652,7 +653,7 @@ def check_wallpaper(root, evaluate, wait, click, command, width, screenshot):
     click('#wall-more')
     evaluate("wall = {...wall, id:wallpapers[20].id}; showWallpaper()")
     assert seen() == [*range(shown_first - 1), 20], seen()
-    evaluate("[wallpapers, wall] = wallBefore; showWallpaper()")
+    evaluate("[wallpapers, wall] = wallBefore; receive = realReceive; showWallpaper()")
     click('.wall:last-child .pick')  # o GIF, o mais antigo
     wait("document.querySelector('#wallpaper img')")
     # dividido: um fundo só, visto através das divisões
