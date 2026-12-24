@@ -255,7 +255,7 @@ th { font-weight:500; color:var(--muted); }
 .memory .note { display:block; margin-top:2px; }
 #memory-form input { flex:1; min-width:180px; padding:7px 10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
 #memory-found, #memory-recent { display:grid; gap:8px; justify-items:start; min-width:0; } :is(#memory-found, #memory-recent) > :is(ul, .plan-text) { width:100%; } #memory-found:empty { display:none; }
-button.link { display:inline; padding:0; font:inherit; text-align:left; color:var(--accent); background:none; border:0; box-shadow:none; } button.link:hover { text-decoration:underline; }
+button.link { display:inline; padding:0; font:inherit; text-align:left; color:var(--ink); background:none; border:0; box-shadow:none; text-decoration:underline; text-decoration-color:var(--muted); text-underline-offset:3px; } button.link:hover { text-decoration-color:currentColor; }
 .error { color:var(--red); }
 .plans { display:grid; gap:12px; }
 .nav-count { min-width:20px; padding:0 6px; border-radius:999px; font-size:var(--fs-xs); font-weight:600; text-align:center; color:var(--amber); background:var(--amber-bg); }

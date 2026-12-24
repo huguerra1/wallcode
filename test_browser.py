@@ -3,7 +3,9 @@ import base64
 import http.server
 import json
 import os
+import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -13,10 +15,12 @@ from websockets.sync.client import connect
 import fundos
 import navegador
 import painel
+import revisao
 import terminal
 import wsl
 from test_fundos import GIF, MP4, WEBM
 from test_navegador import Site
+from test_revisao import FAKE as FAKE_HUNK
 from dashboard import decorate
 
 
@@ -532,7 +536,7 @@ def check_frost(evaluate, wait, click, command, themes):
         wait('window.tones')
         low, high = evaluate('window.tones')
         assert high <= .09 if theme == 'dark' else low >= .49, (theme, low, high)
-        for tab in ('visao-geral', 'planos', 'terminal', 'navegador', 'sessoes', 'historico', 'memoria', 'testes', 'personalizacao'):
+        for tab in ('visao-geral', 'planos', 'revisao', 'terminal', 'navegador', 'sessoes', 'historico', 'memoria', 'testes', 'personalizacao'):
             evaluate(f"location.hash='#{tab}'")
             wait(f"document.querySelector('nav a[aria-current]').getAttribute('href') === '#{tab}'")
             for base in ([255, 255, 255], [0, 0, 0]):
@@ -586,8 +590,8 @@ def check_wallpaper(root, evaluate, wait, click, command, width, screenshot):
         if evaluate("document.body.classList.contains('glass')") != glass:
             click('#wall-glass')
         assert evaluate("document.body.classList.contains('glass')") == glass
-        for tab in ('visao-geral', 'planos', 'terminal', 'navegador', 'sessoes', 'historico', 'memoria', 'testes', 'personalizacao') if glass else \
-                ('visao-geral', 'sessoes', 'historico', 'testes', 'personalizacao'):
+        for tab in ('visao-geral', 'planos', 'revisao', 'terminal', 'navegador', 'sessoes', 'historico', 'memoria', 'testes', 'personalizacao') if glass else \
+                ('visao-geral', 'revisao', 'memoria', 'sessoes', 'historico', 'testes', 'personalizacao'):
             evaluate(f"location.hash='#{tab}'")
             wait(f"document.querySelector('nav a[aria-current]').getAttribute('href') === '#{tab}'")
             for base in ([255, 255, 255], [0, 0, 0], [255, 0, 0], [0, 255, 0], [0, 0, 255]):
@@ -696,7 +700,7 @@ def check_topbar(evaluate, wait, command, width):
         wait("document.getElementById('overview').checkVisibility()")
         bar, tab = place(), first()
         assert bar[:3] == [0, 0, evaluate("document.documentElement.clientWidth")], (value, bar)
-        for name in ('planos', 'testes', 'terminal', 'navegador', 'sessoes', 'historico', 'memoria', 'personalizacao'):
+        for name in ('planos', 'revisao', 'testes', 'terminal', 'navegador', 'sessoes', 'historico', 'memoria', 'personalizacao'):
             evaluate(f"location.hash='#{name}'")
             wait(f"document.querySelector('nav a[aria-current]').getAttribute('href') === '#{name}'")
             assert (place()[:2], place()[3], first()) == (bar[:2], bar[3], tab), (value, name, place(), bar)
@@ -732,6 +736,69 @@ def check_document(evaluate, wait, click, screenshot):
         painel._plans.clear()
         painel._state = before
         painel.plans_changed()
+
+
+def check_command(evaluate, wait, click, command, themes, screenshot):
+    """Comando no freio: aparece inteiro, bloqueia sem comentário e se lê em qualquer tema."""
+    entry = painel.command_entry({'session_id': 'x', 'cwd': '/projetos/portal', 'command': 'cd /srv/portal && git reset --hard origin/main', 'why': 'Joga fora o que ainda não foi commitado (git reset --hard)'})
+    with painel._state_changed:
+        painel._plans[entry['id']] = entry
+        painel.plans_changed()
+    evaluate("location.hash='#planos'")
+    wait("document.querySelector('#plans .plan-list a')?.textContent.includes('Joga fora')")
+    click('#plans .plan-list a')
+    wait("document.querySelector('.held')?.textContent.includes('origin/main')")
+    for theme in themes:
+        command('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': theme}]})
+        page = evaluate("getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number)")  # sem papel de parede, o fundo é o da página
+        worst = json.loads(evaluate(CONTRAST + f'({page})'))
+        assert worst[0] >= 4.5, (theme, worst)
+        screenshot(f'freio-{theme}.png', beyond=False)
+    click('.plan-card [data-action=reject]')
+    wait("document.querySelector('#plans .empty')")
+    assert entry['decision'] == {'action': 'reject', 'mode': None, 'comment': ''}, entry
+    with painel._state_changed:
+        painel._plans.clear()
+        painel.plans_changed()
+
+
+def check_review(root, evaluate, wait, click, command, width, screenshot):
+    """Revisão com um Hunk falso que aceita moldura: o diff aparece dentro do painel e o comentário volta para a tela."""
+    folder, before = root / 'revisada', painel._state
+    subprocess.run(['git', 'init', '-q', str(folder)], check=True)
+    (folder / 'a.txt').write_text('novo')
+    (folder / '.git' / 'moldura').write_text('frame-ancestors http://127.0.0.1:8799')
+    (folder / '.git' / 'comentarios').write_text(json.dumps({'comments': [{'filePath': 'a.txt', 'newRange': [1, 1], 'body': 'Por que mudou?'}]}))
+    fake = root / 'hunk'
+    fake.write_text(FAKE_HUNK % sys.executable)
+    fake.chmod(0o755)
+    with socket.create_server(('127.0.0.1', 0)) as free:
+        port = free.getsockname()[1]
+    with patch.object(revisao, 'HUNK', fake), patch.object(revisao, 'PORT', port):
+        with painel._state_changed:
+            painel._state = {**before, 'projects': [str(folder)], 'agents': [{**before['agents'][0], 'dir': str(folder)}, *before['agents'][1:]], 'updated': 'revisao'}
+            painel._state_changed.notify_all()
+        width(1366)
+        evaluate("location.hash='#revisao'")
+        wait(f"document.querySelector('#review-dirs option[value={json.dumps(str(folder))}]')")
+        evaluate(f"document.getElementById('review-dir').value={json.dumps(str(folder))}")
+        click('#review-submit')
+        wait("document.getElementById('review-page').checkVisibility() && document.getElementById('review-page').src.includes('#capability=')")
+        click('[data-review=comments]')
+        wait("document.getElementById('review-bar').textContent.includes('Por que mudou?')")
+        assert evaluate("document.getElementById('review-bar').textContent.includes('copie e cole')")
+        screenshot('revisao.png', beyond=False)
+        for value in (880, 390):
+            width(value)
+            assert evaluate('document.documentElement.scrollWidth <= innerWidth'), value
+        evaluate("window.confirm = () => true")
+        click('[data-review=close]')
+        wait("!document.getElementById('review').checkVisibility()")
+        assert revisao.current() == []
+    width(1366)
+    with painel._state_changed:
+        painel._state = before
+        painel._state_changed.notify_all()
 
 
 def check_go_terminal(evaluate, wait, click, width, screenshot):
@@ -863,9 +930,14 @@ def run():
             'step':'python -m unittest', 'files':['painel.py'], 'steps':8,
             'final':'Migração concluída; testes passaram.' if key=='wait' else ''}, now))
     history = {**agents[1], 'key':'history:demo', 'pid':None, 'activity':'completed', 'status':'terminou'}
-    state = {'agents':agents, 'history':[history], 'updated':'fixture1',
+    pull = {'url':'https://github.com/ana/portal/pull/7','number':7,'title':'Conserta o frete','repo':'ana/portal','draft':False,'conflict':False,'review':'','failed':[],'updated_at':now-900}
+    state = {'agents':agents, 'history':[history], 'updated':'fixture1', 'projects':['/projetos/portal'], 'reviews':[{'dir':'/projetos/padaria','mode':'work'}],
+        'pulls':{'as_of':now,'items':[{**pull,'state':'failed','failed':['testes'],'conflict':True,'review':'changes'},{**pull,'number':8,'title':'Nova tela de pedidos','state':'running','draft':True},{**pull,'number':9,'title':'Atualiza o README','state':'passed','review':'approved'}]},
         'usage':{'claude': [{'model':'claude-sonnet', 'h5_in':1200,'h5_out':400,'d7_out':8000}],
                  'claude_limits':{'as_of':now-3600,'windows':[{'minutes':300,'used':80,'resets_at':now-10}]},
+                 'memory':[{'type':'session','label':'Conversa','title':'Frete do portal','project':'portal','detail':'3 pedidos','updated_at':now-600,'place':{'workspace':'default','project':'portal','path':'sessions/a.md'}}],
+                 'mail':[{'kind':'handoff','project':'portal','from':'codex','to':'','subject':'','body':'','at':now-7200},{'kind':'message','project':'padaria','from':'claude-code','to':'codex','subject':'A API mudou','body':'Use a rota nova','at':now-600}],
+                 'waste':{place:{'sessions':28,'cost':44.18,'waste':4.57,'percent':10.3,'as_of':now-300,'items':[{'title':'Conversas compridas demais','tip':'Comece outra ao trocar de assunto.','tokens':4395966,'measured':True},{'title':'Servidores MCP ligados e nunca usados','tip':'Remova com claude mcp remove.','tokens':39947,'measured':False}]} for place in ('WSL','Windows')},
                  'codex':{'as_of':now,'windows':[{'minutes':300,'used':24,'resets_at':now+3600},{'minutes':10080,'used':74,'resets_at':now+3*86400}]}}}
     painel._state = state
     painel.PRINTS = root / 'prints'
@@ -1026,6 +1098,8 @@ def run():
             check_wallpaper(root, evaluate, wait, click, command, width, screenshot)
             check_go_terminal(evaluate, wait, click, width, screenshot)
             check_document(evaluate, wait, click, screenshot)
+            check_command(evaluate, wait, click, command, ('light', 'dark'), screenshot)
+            check_review(root, evaluate, wait, click, command, width, screenshot)
             check_text(evaluate, wait, click, command, width, screenshot)
             check_web(evaluate, wait, click, command, width, screenshot)
             check_terminal(root, evaluate, wait, click, command, width, screenshot)
@@ -1040,6 +1114,7 @@ def run():
             print('Papel de parede: GIF, WebM e MP4 animam, contraste, controles, divisões, recarregar e apagar: OK')
             print('Textos: fonte, cor por tema, tamanho até 150%, divisões, recarregar e voltar ao padrão: OK')
             print('Navegador: abre ao lado do passo, clica, digita com acento, lista, confirm, F5, print no passo, volta ao recarregar: OK')
+            print('Comando no freio e revisão com o diff dentro do painel: OK')
             print('Terminal: abre o devtator, digita, F3, F5, Shift+Enter, print, sai e volta, encerra: OK')
             print('Windows: sem acesso fora do atalho, entrada, print, cópia, janela do terminal e avisos: OK')
             print('Capturas: '+str(root))
