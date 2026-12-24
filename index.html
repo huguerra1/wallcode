@@ -605,7 +605,11 @@ let openPlan = null;  // id do plano aberto em #planos/<id>; null mostra a lista
 let planGone = false;  // o plano aberto sumiu (respondido no terminal ou sessão fechada)
 let plansLoaded = false;  // antes do 1º estado do servidor, plano não encontrado ainda não quer dizer que sumiu
 const drafts = {};  // id do plano -> comentário digitado, preservado entre atualizações
-const isDoc = p => p.kind === 'doc';
+const isDoc = p => p.kind === 'doc', isCommand = p => p.kind === 'command';
+function commandHtml(p) {
+    const button = (action, text, cls = '') => `<button type="button" ${cls} data-plan="${esc(p.id)}" data-action="${action}">${text}</button>`;
+    return `<article class="card plan-card agent-claude" data-plan-card="${esc(p.id)}"><div class="top"><span class="kind"><span class="dot" aria-hidden="true"></span>Claude</span><span class="note">${esc(p.project || '')}</span><span class="badge">comando no freio</span></div><h2 class="task-title">${esc(p.why)}</h2><p class="note">${esc(parents[p.session_key] || 'Sessão sem título')} · ${esc(p.dir || '')}${p.windows ? ' · no Windows' : ''} · chegou ${at(p.at)}${p.truncated ? ' · comando cortado: veja inteiro no terminal' : ''}</p><pre class="held">${esc(p.command)}</pre>${p.error ? `<p class="error">${esc(p.error)}</p>` : ''}<label class="note" for="comment-${esc(p.id)}">Comentário (opcional, vai para o Claude se você bloquear)</label><textarea id="comment-${esc(p.id)}" data-comment="${esc(p.id)}" data-focus="comment-${esc(p.id)}">${esc(drafts[p.id] || '')}</textarea><div class="plan-buttons">${button('reject', 'Bloquear', 'class="primary"')}${button('approve', 'Liberar este comando')}${button('terminal', 'Responder no terminal')}</div><p class="note">O Claude fica parado até você responder. Liberar vale só para esta vez.</p></article>`;
+}
 const docTerminal = p => (latest?.agents || []).find(a => a.session_key === p.session_key && !a.parent)?.terminal;
 const plansKey = () => plans.map(p => [p.id, p.error || '', isDoc(p) && !!docTerminal(p), isDoc(p) && plans.filter(o => isDoc(o) && o.session_key === p.session_key).length].join()).join('|');
 function docHtml(p) {
@@ -622,6 +626,7 @@ function planTitle(text) {
 }
 function planHtml(p) {
     if (isDoc(p)) return docHtml(p);
+    if (isCommand(p)) return commandHtml(p);
     const resume = p.previous_mode && p.previous_mode !== 'default'
         ? `<button type="button" class="primary" data-plan="${esc(p.id)}" data-action="approve" data-mode="${esc(p.previous_mode)}">Aprovar e seguir (${esc(MODE_LABEL[p.previous_mode] || p.previous_mode)})</button><button type="button" data-plan="${esc(p.id)}" data-action="approve" data-mode="default">Aprovar, revisando cada edição</button>`
         : `<button type="button" class="primary" data-plan="${esc(p.id)}" data-action="approve" data-mode="default">Aprovar</button>`;
@@ -629,9 +634,9 @@ function planHtml(p) {
 }
 function planListHtml() {
     const gone = planGone ? '<p class="plan-gone" role="status">Isso já foi respondido em outro lugar.</p>' : '';
-    if (!plans.length) return `${gone}<p class="section">Esperando você · 0</p><div class="empty">Nenhum plano ou documento esperando você.</div>`;
+    if (!plans.length) return `${gone}<p class="section">Esperando você · 0</p><div class="empty">Nenhum plano, documento ou comando esperando você.</div>`;
     const now = Date.now() / 1000;
-    const rows = [...plans].sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => `<li><a href="#planos/${esc(p.id)}"><span class="top"><span class="kind agent-claude"><span class="dot" aria-hidden="true"></span>Claude</span><span class="note">${isDoc(p) ? 'documento' : 'plano'}</span><span class="note">${esc(p.project || '')}</span><span class="note">chegou há ${dur(now - (p.at || now))}</span></span><span class="plan-name">${esc(isDoc(p) ? p.name : planTitle(p.plan))}</span><span class="note">${esc(parents[p.session_key] || p.project || 'Sessão sem título')}${drafts[p.id] ? ' · comentário em rascunho' : ''}</span>${p.error ? `<span class="error">${esc(p.error)}</span>` : ''}</a></li>`).join('');
+    const rows = [...plans].sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => `<li><a href="#planos/${esc(p.id)}"><span class="top"><span class="kind agent-claude"><span class="dot" aria-hidden="true"></span>Claude</span><span class="note">${isDoc(p) ? 'documento' : isCommand(p) ? 'comando' : 'plano'}</span><span class="note">${esc(p.project || '')}</span><span class="note">chegou há ${dur(now - (p.at || now))}</span></span><span class="plan-name">${esc(isDoc(p) ? p.name : isCommand(p) ? p.why : planTitle(p.plan))}</span><span class="note">${esc(parents[p.session_key] || p.project || 'Sessão sem título')}${drafts[p.id] ? ' · comentário em rascunho' : ''}</span>${p.error ? `<span class="error">${esc(p.error)}</span>` : ''}</a></li>`).join('');
     return `${gone}<p class="section">Esperando você · ${plans.length}</p><ul class="plan-list">${rows}</ul>`;
 }
 function renderPlans() {
@@ -1132,7 +1137,7 @@ document.addEventListener('click', e => {
     if (decision) {
         const id = decision.dataset.plan;
         const comment = (drafts[id] || '').trim();
-        if (decision.dataset.action === 'reject' && !comment) {
+        if (decision.dataset.action === 'reject' && !comment && !plans.some(p => p.id === id && isCommand(p))) {
             document.querySelector(`[data-comment="${CSS.escape(id)}"]`)?.focus();
             return;
         }

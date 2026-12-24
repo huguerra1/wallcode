@@ -90,7 +90,7 @@ NOTICES_MAX = 5  # avisos guardados para a página mostrar no Windows
 _cache: dict[str, tuple[float, dict, float]] = {}  # sessão do Codex -> (mtime, resumo, quando foi lida)
 _state: dict = {'agents': [], 'updated': None}
 _state_changed = threading.Condition()  # também protege _plans, _steps, _step_log, _notices, _plans_version e _pages
-_plans: dict[str, dict] = {}  # id -> plano (plan_hook.py) ou documento (doc_hook.py, com kind 'doc') esperando a decisão na página
+_plans: dict[str, dict] = {}  # id -> plano (plan_hook.py), comando (freio_hook.py, 'command') ou documento (doc_hook.py, 'doc') esperando a decisão na página
 _docs_seen: dict[tuple[str, str], str] = {}  # (sessão, caminho) -> resumo da última versão de um .md mostrada na página
 _docs_approved: dict[str, list[str]] = {}  # sessão -> documentos com "Aprovar e seguir", até o aviso entrar no terminal
 _steps: dict[str, dict] = {}  # id -> passo de teste guiado esperando a resposta na página
@@ -1289,6 +1289,11 @@ def collect() -> dict:
     agents = codex_agents(procs, now) + claude_agents(procs, now) + claude_subagents(now) + windows_claude_agents(now) + agy_agents(procs, now) + kiro_agents(procs, now)
     agents += [a for a in windows_codex(now) + windows_gemini(now) if a['idle'] < WINDOW_H * 3600]
     mark_delegated(agents)
+    with _state_changed:
+        held = {e['session_key'] for e in _plans.values() if e.get('kind') == 'command'}
+    for a in agents:
+        if a.get('session_key') in held:  # comando no freio: para o Claude ele está rodando, mas quem falta é você
+            a['task'] = {**(a.get('task') or {}), 'waiting': True}
     agents = [decorate({k: v for k, v in a.items() if k not in ('started', 'delegations')}, now) for a in agents]
     current = refresh_terminals()
     where = terminal.owners({a['pid'] for a in agents if a.get('pid') and not a.get('windows')}, current)
@@ -1338,7 +1343,7 @@ def loop() -> None:
 
 
 def http_response(connection, request):
-    if request.path in ('/ws', '/plano', '/passo', '/documento'):
+    if request.path in ('/ws', '/plano', '/comando', '/passo', '/documento'):
         return None
     if request.path == '/agente-navegador':  # o painel_mcp.py, que não é navegador: sem Origin, mas do mesmo usuário
         return None if 'Origin' not in request.headers and same_user(connection) else connection.respond(HTTPStatus.FORBIDDEN, 'Recusado.\n')
@@ -1459,7 +1464,13 @@ def decide(message, trust: bool = False) -> bool:
     with _state_changed:
         if not entry or entry.get('decision'):
             return False
-        if action == 'approve' and mode not in ('default', entry['previous_mode']):
+        if entry.get('kind') == 'command':
+            if action == 'approve' and not trust:
+                entry['error'] = 'Abra o painel pelo ícone para liberar comando.'
+                plans_changed()
+                return False
+            mode = None
+        elif action == 'approve' and mode not in ('default', entry['previous_mode']):
             return False  # a página só oferece seguir no modo de antes do plano ou revisar cada edição
         entry['decision'] = {'action': action, 'mode': mode if action == 'approve' else None,
                              'comment': comment.strip()[:COMMENT_MAX]}
@@ -1527,6 +1538,34 @@ def plan_request(connection) -> None:
         return
     notify_plan(entry)
     wait_decision(connection, entry, _plans)
+
+
+def command_entry(request) -> dict | None:
+    """Confere o comando que o freio_hook.py segurou e monta o que a página mostra."""
+    if not isinstance(request, dict) or not all(isinstance(request.get(key), str) and request[key].strip() for key in ('command', 'why')):
+        return None
+    folder = str(request.get('cwd') or '')
+    return {'id': secrets.token_hex(8), 'kind': 'command', 'session_key': f"claude:{request.get('session_id')}", 'dir': folder,
+            'project': folder_name(folder) or 'Sem projeto', 'command': request['command'][:COMMENT_MAX], 'why': clean_text(request['why'])[:400],
+            'truncated': bool(request.get('truncated')), 'windows': bool(request.get('windows')), 'at': time.time()}
+
+
+def command_request(connection) -> None:
+    """Conexão do freio_hook.py: mostra o comando na página e devolve a decisão quando ela chegar."""
+    try:
+        entry = command_entry(json.loads(connection.recv(timeout=5)))
+    except (TimeoutError, ValueError, ConnectionClosed):
+        return
+    if not entry:
+        return
+    with _state_changed:  # no Windows, um comando que casa com dois filtros chama o hook duas vezes: é uma pergunta só
+        same = next((e for e in _plans.values() if e.get('kind') == 'command' and not e.get('decision')
+                     and (e['session_key'], e['command']) == (entry['session_key'], entry['command'])), None)
+    if same:
+        wait_decision(connection, same, _plans)
+    elif accept(connection, entry, _plans):
+        announce('Claude quer rodar um comando perigoso', f"{entry['project']}: {entry['why']}", '#planos', ' em ')
+        wait_decision(connection, entry, _plans)
 
 
 def pending_docs(session_key: str) -> list[dict]:
@@ -2055,7 +2094,7 @@ def page(connection) -> None:
 
 
 def websocket(connection) -> None:
-    {'/plano': plan_request, '/documento': doc_request, '/passo': step_request, '/terminal': terminal_connection,
+    {'/plano': plan_request, '/comando': command_request, '/documento': doc_request, '/passo': step_request, '/terminal': terminal_connection,
      '/navegador': browser_connection, '/agente-navegador': agent_browser,
      '/fundo': wallpaper_request}.get(connection.request.path, page)(connection)
 

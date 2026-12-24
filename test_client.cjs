@@ -86,7 +86,7 @@ const claude = {...agent, key:'claude:1', session_key:'claude:s1', kind:'Claude'
 sockets[0].onmessage({data:JSON.stringify({agents:[claude], history:[], updated:'p1'})});
 assert.match(elements.list.innerHTML, /Plano \(aprovado\)/);
 assert.match(elements.list.innerHTML, /<h4>Passos<\/h4>/);
-assert.match(elements.plans.innerHTML, /Nenhum plano ou documento esperando você/);
+assert.match(elements.plans.innerHTML, /Nenhum plano, documento ou comando esperando você/);
 assert.equal(elements['plans-banner'].innerHTML, '', 'sem plano pendente a Visão geral não mostra a faixa');
 // Página Planos: lista na ordem de chegada, abrir em qualquer ordem, decidir e voltar pra lista.
 const counters = [{textContent:'', hidden:true}, {textContent:'', hidden:true}];
@@ -135,7 +135,7 @@ assert.match(elements.plans.innerHTML, /Aprovar e seguir \(sem pedir permissão\
 sockets[0].onmessage({data:JSON.stringify({agents:[claude], history:[], plans:[], updated:'p4'})});
 assert.equal(context.location.hash, '#planos', 'plano aberto que some volta pra lista');
 assert.match(elements.plans.innerHTML, /Isso já foi respondido em outro lugar/);
-assert.match(elements.plans.innerHTML, /Nenhum plano ou documento esperando você/);
+assert.match(elements.plans.innerHTML, /Nenhum plano, documento ou comando esperando você/);
 assert.deepEqual(counters.map(c => c.hidden), [true, true]);
 assert.equal(elements['plans-banner'].innerHTML, '');
 assert.equal(vm.runInContext("Object.keys(drafts).length", context), 0);
@@ -459,6 +459,13 @@ const settle = () => new Promise(done => setImmediate(done));
     vm.runInContext("for (const t of 'abcd') speech.say(t)", context);
     assert.deepEqual([...vm.runInContext('speech.queue', context)], ['b', 'c', 'd'], 'aviso velho sai da fila');
     vm.runInContext("speech.queue = []; speech.active = null; save('voice', false)", context);
+    // comando no freio
+    const hold = {id:'cmd1', kind:'command', session_key:'claude:x', project:'loja', dir:'/loja', command:'git reset --hard <x>', why:'Joga fora o que não foi commitado', at:1};
+    windows([], {plans:[hold]});
+    vm.runInContext("openPlan = 'cmd1'; renderPlans()", context);
+    assert.match(elements.plans.innerHTML, /comando no freio[\s\S]*Joga fora[\s\S]*git reset --hard &lt;x&gt;[\s\S]*data-action="reject">Bloquear[\s\S]*data-action="approve">Liberar este comando/);
+    handlers.click(target({'[data-plan]':{plan:'cmd1', action:'reject'}}));
+    assert.deepEqual(lastSent(), {type:'plan_decision', id:'cmd1', action:'reject', mode:null, comment:''}, 'bloquear não exige comentário');
     // pull requests
     const pulls = vm.runInContext("pullsHtml({as_of:Date.now()/1000, items:[{url:'https://github.com/a/b/pull/1', number:1, title:'Frete <i>', repo:'a/b', state:'failed', failed:['testes'], draft:false, conflict:true, review:'changes', updated_at:1}]})", context);
     assert.match(pulls, /pull full">testes falharam<[\s\S]*href="https:\/\/github\.com\/a\/b\/pull\/1"[\s\S]*#1 Frete &lt;i&gt;[\s\S]*a\/b · falhou: testes · com conflito · pediram mudança/);
