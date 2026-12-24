@@ -4,6 +4,8 @@
 Só acrescenta o hook do Wallcode: o que já existe fica como está. Antes de mexer, guarda uma cópia em settings.json.antes-do-freio.
 """
 import json
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -26,29 +28,44 @@ def group(windows: bool) -> dict:
          'args': ['-e', str(PYTHON), '-I', str(HOOK), '--windows'], 'timeout': DAY} for tool, names in WATCHED.items() for name in names]}
 
 
-def ours(entry) -> bool:
-    return 'freio_hook.py' in json.dumps(entry)
+def without_ours(entries: list) -> list:
+    """Os grupos sem o hook do freio. Hook seu no mesmo grupo continua lá."""
+    kept = []
+    for entry in entries:
+        hooks = entry.get('hooks') if isinstance(entry, dict) else None
+        if not isinstance(hooks, list) or 'freio_hook.py' not in json.dumps(hooks):
+            kept.append(entry)
+        elif rest := [hook for hook in hooks if 'freio_hook.py' not in json.dumps(hook)]:
+            kept.append({**entry, 'hooks': rest})
+    return kept
 
 
 def change(path: Path, windows: bool, remove: bool) -> str:
+    path = path.resolve()  # um atalho continua atalho
     raw = path.read_bytes().decode('utf-8-sig') if path.exists() else '{}'
     data = json.loads(raw)
-    if not isinstance(data, dict) or not isinstance(data.setdefault('hooks', {}), dict):
+    if not isinstance(data, dict) or not isinstance(data.setdefault('hooks', {}), dict) or not isinstance(data['hooks'].get('PreToolUse', []), list):
         raise ValueError('formato desconhecido')
     before = data['hooks'].get('PreToolUse', [])
-    after = [entry for entry in before if not ours(entry)] + ([] if remove else [group(windows)])
-    if after == before or remove and not any(map(ours, before)):
+    after = without_ours(before) + ([] if remove else [group(windows)])
+    if after == before or remove and 'freio_hook.py' not in json.dumps(before):
         return 'já estava assim'
     if after:
         data['hooks']['PreToolUse'] = after
     else:
         data['hooks'].pop('PreToolUse', None)
-    backup = path.with_name(path.name + '.antes-do-freio')
-    if path.exists() and not backup.exists():
-        backup.write_bytes(path.read_bytes())
+        if not data['hooks']:
+            del data['hooks']
     text = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.replace('\n', '\r\n' if '\r\n' in raw else '\n').encode())
+    if path.exists():
+        shutil.copy2(path, path.with_name(path.name + '.antes-do-freio'))
+    # Grava ao lado e troca de uma vez: se a luz acabar no meio, o arquivo antigo continua inteiro.
+    new = path.with_name(path.name + '.novo')
+    new.write_bytes(text.replace('\n', '\r\n' if '\r\n' in raw else '\n').encode())
+    if path.exists():
+        shutil.copymode(path, new)
+    os.replace(new, path)
     return 'desligado' if remove else 'ligado'
 
 

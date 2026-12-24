@@ -71,7 +71,7 @@ class RulesTest(unittest.TestCase):
         def ask(command, folder='C:\\dev\\loja', tool='Bash'):
             return freio.check(command, folder, tool, windows=True)
         for command in ('rm -rf /c/dev/outra', 'rm -rf C:/dev/outra', 'rm -rf "C:\\dev\\outra"', 'rm -rf ../outra', 'rm -rf ~/x', 'powershell -Command "Remove-Item -Recurse -Force C:\\dev\\outra"',
-                        'wsl.exe -e bash -c "rm -rf /home/ana/x"', 'cmd //c "rd /s /q C:\\dev\\outra"', 'rm -rf C:\\dev\\outra', 'rm -rf /c/DEV/LOJA', 'git.exe reset --hard'):
+                        'wsl.exe -e bash -c "rm -rf /home/ana/x"', 'wsl -d Ubuntu rm -rf /home/x', 'wsl.exe -d Ubuntu -u ana -- rm -rf /home/x', 'wsl rm -rf /home/x', 'cmd //c "rd /s /q C:\\dev\\outra"', 'rm -rf C:\\dev\\outra', 'rm -rf /c/DEV/LOJA', 'git.exe reset --hard'):
             with self.subTest(command):
                 self.assertTrue(ask(command))
         for command in ('rm -rf dist', 'rm -rf /c/dev/loja/dist', 'rm -rf C:/DEV/Loja/dist', 'rm -rf /tmp/x', 'rm -rf /c/Users/ana/AppData/Local/Temp/x'):
@@ -87,9 +87,50 @@ class RulesTest(unittest.TestCase):
         self.assertTrue(ask('rm -rf qualquer', 'C:\\Users\\ana'))
         self.assertEqual(ask('rm -rf dist', 'C:\\Users\\ana\\projetos\\loja'), '')
 
+    def test_text_that_only_looks_like_a_heredoc(self):
+        self.asks('cat <<< "x"\ngit push -f', 'N=$((1 << 20))\nrm -rf ~/x', 'git commit -m "a << b"\ngit push -f', "echo '<<EOF'\ngit push -f", 'cat <<EOF\nsem fim\ngit push -f',
+                  'cat <<A <<B\num\nA\ndois\nB\ngit push -f', "cat <<'EOF' > x.md\ntexto\nEOF\ngit push -f", "git commit -m \"$(cat <<'EOF'\nit's\nEOF\n)\"\ngit push -f", "# it's <<EOF\ngit push -f")
+        self.passes("git commit -m \"$(cat <<'EOF'\nExplica o git reset --hard\nEOF\n)\"", 'cat > a.md <<-FIM\n\tgit push -f\n\tFIM\ngit status',
+                    'cat <<A <<B\ngit push -f\nA\ngit push -f\nB\ngit status')
+
+    def test_folders_removed_by_other_means(self):
+        self.asks('find ~/dev -name node_modules -exec rm -rf {} +', 'find / -name x -delete', 'find . -delete', 'find .. -type f | xargs rm', 'ls ~ | xargs rm -rf', 'ls | xargs rm -rf',
+                  'cat lista.txt | xargs rm -rf', '(cd docs && ls); rm -rf *', 'X=$(cd docs && ls); rm -rf *', '2>/dev/null rm -rf ~/x', 'docker exec db dropdb x', 'git checkout -- .', 'git checkout .',
+                  'git restore .', 'git checkout -f main', 'git switch --discard-changes main', "find ~/x -exec sh -c 'rm -rf $1' _ {} \\;")
+        self.passes('find . -name "*.pyc" -delete', 'find . -name __pycache__ -exec rm -rf {} +', 'find . -name __pycache__ -type d | xargs rm -rf', 'find /tmp -name "x*" -delete', 'find ~ -name x',
+                    'ls api | grep build | xargs rm -rf', 'git checkout -- a.txt', 'git restore a.txt', 'git restore --staged .', 'git checkout main', 'git checkout -b nova', 'cat x | xargs rm -f', 'find . | xargs grep x',
+                    '(cd api && rm -rf build)', 'git diff --name-only | xargs cat')
+
+    def test_redirections_are_not_folders(self):
+        self.passes('rm -rf dist > /dev/null 2>&1', 'rm -rf dist 2> /dev/null', 'rm -rf dist &> /dev/null', 'rm -rf dist &>/dev/null', 'rm -rf dist >> /var/log/x', 'rm -rf dist 2>&1 | tee x', 'diff <(ls a) <(ls b)')
+        self.asks('rm -rf dist ~/x > /dev/null', 'rm -rf 2>/dev/null ~/x', 'echo x > a.txt; rm -rf ~/x', 'echo x >a.txt && git push -f', 'echo a>b; git push -f', 'cat <(git push -f)')
+
+    def test_folder_known_by_other_names(self):
+        self.passes('T=$(mktemp -d); cd "$T"; rm -rf x', 'cd "$(git rev-parse --show-toplevel)" && rm -rf dist', 'rm -rf "$(git rev-parse --show-toplevel)/dist"', 'cd api && ls; cd - && rm -rf api/build',
+                    'rm -rf "$TMPDIR/x"', 'export D=/tmp/x; rm -rf $D', 'local d=dist; rm -rf "$d"')
+        self.asks('T=$(mktemp -d); rm -rf "$T/../.."', 'T=$(mktemp -d); cd "$T"; rm -rf ../../home', 'cd "$(git rev-parse --show-toplevel)" && rm -rf ../x', 'cd ~; cd api; cd -; rm -rf x', 'export D=~/x; rm -rf $D',
+                  'rm -rf "$TMPDIR/../x"', 'rm -rf "$(git rev-parse --show-toplevel)"')
+
+    def test_sql_only_counts_when_it_goes_to_the_database(self):
+        self.passes('psql -c "select 1" && grep "drop table" x', 'psql -c "select 1"; echo "truncate pedidos"', "cat > a.md <<'X'\ndrop table y\nX\npsql -c 'select 1'")
+        self.asks('psql <<< "drop table x"', "cat <<'X' | psql\ndrop table y\nX", 'echo "drop table x" | tee a | psql', 'echo "drop table x" | docker exec -i db psql', "docker exec -i db psql <<X\nDROP TABLE y;\nX")
+
+    def test_powershell_pipes_and_blocks(self):
+        def ask(command):
+            return freio.check(command, 'C:\\Users\\ana\\dev\\loja', 'PowerShell', windows=True)
+        for command in ('Get-ChildItem C:\\x | Remove-Item -Recurse -Force', 'if(Test-Path C:\\x){Remove-Item -Recurse -Force C:\\x}', 'gci .. -Recurse | ri -Force', 'Get-ChildItem | Remove-Item -Recurse',
+                        'Get-Content l.txt | Remove-Item -Recurse', 'Remove-Item ..\\y -Recurse *> $null'):
+            with self.subTest(command):
+                self.assertTrue(ask(command))
+        for command in ('Remove-Item dist -Recurse *> $null', 'Remove-Item dist -Recurse 2>$null', 'Remove-Item -Recurse "$env:TEMP\\x"', 'Get-ChildItem dist | Remove-Item -Recurse', 'if(Test-Path dist){Remove-Item -Recurse dist}',
+                        'Get-ChildItem -Filter *.log | Remove-Item', 'Get-ChildItem -Recurse -Include *.tmp | Remove-Item -Force', 'Get-ChildItem C:\\x | Select-Object Name'):
+            with self.subTest(command):
+                self.assertEqual(ask(command), '')
+
     def test_strange_input_never_breaks(self):
         start = time.monotonic()
-        for command in ('', '"', "'", '`', '$(', '((((', 'rm -rf', 'git', 'docker', 'a' * 100_000, '$(' * 2000, 'bash -c ' * 50, '\\', "echo 'a\nb", 'cd', 'for', 'for x in', '<<EOF'):
+        for command in ('', '"', "'", '`', '$(', '((((', 'rm -rf', 'git', 'docker', 'a' * 100_000, '$(' * 2000, 'bash -c ' * 50, '\\', "echo 'a\nb", 'cd', 'for', 'for x in', '<<EOF',
+                        ';'.join(f'V{i}=a$V{i - 1}' for i in range(2000)), 'V0=xx;' + ';'.join(f'V{i}=$V{i - 1}$V{i - 1}' for i in range(1, 60)) + ';rm -rf $V59'):
             with self.subTest(command[:20]):
                 self.assertIsInstance(self.check(command), str)
         self.assertLess(time.monotonic() - start, 3)
@@ -176,6 +217,56 @@ class HookTest(unittest.TestCase):
         self.decide(page, entry, 'reject')
         self.assertEqual([self.result(h)['permissionDecision'] for h in (first, second)], ['deny', 'deny'])
 
+    def test_same_command_in_another_folder_is_another_question(self):
+        page = self.page()
+        hooks = [self.start(cwd=folder) for folder in ('/srv/loja', '/srv/loja-2')]
+        for _ in range(60):
+            if len(painel._plans) == 2:
+                break
+            time.sleep(.05)
+        entries = {e['dir']: e for e in painel._plans.values()}
+        self.assertEqual({*entries}, {'/srv/loja', '/srv/loja-2'})
+        self.decide(page, entries['/srv/loja'], 'approve')
+        self.assertEqual(self.result(hooks[0])['permissionDecision'], 'allow')
+        self.assertIsNone(hooks[1].poll())
+        self.decide(page, entries['/srv/loja-2'], 'reject')
+        self.assertEqual(self.result(hooks[1])['permissionDecision'], 'deny')
+
+    def test_card_stays_while_a_second_hook_waits(self):
+        page = self.page()
+        first = self.start()
+        entry = self.held(page)
+        second = self.start()
+        for _ in range(60):
+            if painel._plans[entry['id']].get('hooks') == 2:
+                break
+            time.sleep(.05)
+        first.kill()
+        time.sleep(1.3)  # o painel nota a saída do hook a cada segundo
+        self.assertIn(entry['id'], painel._plans)
+        self.decide(page, entry, 'reject')
+        self.assertEqual(self.result(second)['permissionDecision'], 'deny')
+
+    def test_slow_request_does_not_hold_your_decision(self):
+        started, release = threading.Event(), threading.Event()
+        def slow(connection, message):
+            started.set()
+            release.wait(5)
+            return {'type': message['type']}
+        self.addCleanup(release.set)
+        with patch.object(painel, 'review_action', side_effect=slow):
+            page = self.page()
+            hook = self.start()
+            entry = self.held(page)
+            page.send(json.dumps({'type': 'review_open', 'dir': '/x'}))
+            self.assertTrue(started.wait(3))
+            self.decide(page, entry, 'reject')
+            self.assertEqual(self.result(hook)['permissionDecision'], 'deny')
+            self.assertFalse(release.is_set())
+            release.set()
+            while 'review_result' not in json.loads(page.recv(timeout=3)):
+                pass
+
     def test_only_the_trusted_page_releases(self):
         self.trusted.return_value = False
         page = self.page()
@@ -212,6 +303,21 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(all('if' in h and '--windows' in h['args'] for h in hooks), windows)
                 self.assertEqual(config.change(path, windows, True), 'desligado')
                 self.assertEqual(path.read_bytes().strip(), original.strip())
+                self.assertIn(b'freio_hook', path.with_name('settings.json.antes-do-freio').read_bytes())
+            # Hook seu no mesmo grupo do freio: tirar o freio não o leva junto, e a cópia é sempre a da última mudança.
+            path = Path(folder) / 'mesmo-grupo.json'
+            config.change(path, False, False)
+            data = json.loads(path.read_text())
+            data['hooks']['PreToolUse'][0]['hooks'].append({'type': 'command', 'command': 'meu.sh'})
+            path.write_text(json.dumps(data))
+            config.change(path, False, True)
+            self.assertEqual(json.loads(path.read_text())['hooks']['PreToolUse'], [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'meu.sh'}]}])
+            self.assertIn('meu.sh', path.with_name('mesmo-grupo.json.antes-do-freio').read_text())
+            link = Path(folder) / 'atalho.json'
+            link.symlink_to(path)
+            config.change(link, False, False)
+            self.assertTrue(link.is_symlink() and 'freio_hook' in path.read_text())
+            self.assertFalse([f.name for f in Path(folder).iterdir() if f.name.endswith('.novo')])
             broken = Path(folder) / 'x.json'
             broken.write_text('{quebrado')
             with self.assertRaises(ValueError):

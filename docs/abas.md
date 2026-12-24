@@ -78,9 +78,9 @@ Com vários documentos da mesma sessão, o agente recebe tudo depois que você d
 
 O Claude para antes de rodar um destes, mesmo aberto sem pedir permissão:
 
-- **Git:** `reset --hard`, `clean -f`, `branch -D`, `stash drop` e `clear`, e `push` com força ou apagando branch.
-- **Pastas:** `rm -r` e `Remove-Item -Recurse` fora do projeto e das pastas temporárias, no projeto inteiro ou numa pasta que não dá para saber
-  qual é.
+- **Git:** `reset --hard`, `checkout .` e `restore .`, `clean -f`, `branch -D`, `stash drop` e `clear`, e `push` com força ou apagando branch.
+- **Pastas:** `rm -r`, `Remove-Item -Recurse`, `find -delete` e listas mandadas para o `rm`, quando atingem algo fora do projeto e das pastas
+  temporárias, o projeto inteiro ou uma pasta que não dá para saber qual é.
 - **Dados:** `DROP` e `TRUNCATE` num banco, e volumes do Docker.
 - **GitHub:** `gh repo delete`.
 

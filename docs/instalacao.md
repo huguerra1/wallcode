@@ -235,7 +235,7 @@ Windows depois de alguns minutos quase sem usar CPU.
 ```
 
 Acrescenta um hook `PreToolUse` ao `settings.json` do Claude Code e, no WSL, também ao do Windows. Os hooks que já existem ficam como estão, e a
-versão anterior fica guardada em `settings.json.antes-do-freio`. Para desligar, `extras/freio --tirar`. A lista do que ele segura está em
+versão de antes da última mudança fica em `settings.json.antes-do-freio`. Para desligar, `extras/freio --tirar`. A lista do que ele segura está em
 [abas.md](abas.md#aprovações).
 
 No Windows, cada comando `git`, `rm`, `docker` e parecidos espera cerca de 0,1 segundo a mais, que é o tempo de chamar o WSL.
