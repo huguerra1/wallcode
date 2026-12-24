@@ -1142,6 +1142,7 @@ function receive(state) {
     for (const box of [shots, shotError, carry.shots]) for (const id of Object.keys(box)) if (!steps.some(st => st.id === id)) delete box[id];
     if (failOpen && !steps.some(st => st.id === failOpen)) failOpen = null;
     render(state);
+    showVoice();
     showNotices(state);
     renderPlanCount();
     renderStepCount();

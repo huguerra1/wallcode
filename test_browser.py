@@ -268,6 +268,8 @@ def check_windows(root, evaluate, wait, click, command, width, screenshot):
         evaluate("(Real => { window.toasts = []; window.Notification = class { static permission = Real.permission; constructor(title, options) { toasts.push({title, ...options}); } }; })(Notification)")
         painel.announce('Codex aguardando você', 'Trocar o botão', '#terminal/loja')
         wait("toasts.length === 1 && toasts[0].title === 'Codex aguardando você' && !document.querySelector('[data-notices]')")
+        go('/#personalizacao')  # aberta direto, antes de o painel dizer que está no Windows
+        wait("document.getElementById('voice').checkVisibility()")
     terminal.close_session('loja')
     painel.refresh_terminals()
     go('/')
