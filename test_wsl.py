@@ -5,10 +5,12 @@ import json
 import os
 import socket
 import subprocess
+import sqlite3
 import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -309,7 +311,7 @@ class WindowsAgentsTest(unittest.TestCase):
         self.enterContext(patch.object(painel, 'CLAUDE_DIR', self.root / 'linux'))
         self.enterContext(patch.object(painel, '_claude_sessions', {}))
         self.enterContext(patch.object(wsl, '_home', (0.0, self.root)))
-        self.enterContext(patch.object(wsl, '_pids', (time.monotonic() + 60, frozenset({500}))))
+        self.enterContext(patch.object(wsl, '_pids', (time.monotonic() + 60, {'claude.exe': frozenset({500})})))
         self.log = self.root / '.claude' / 'projects' / 'C--dev-loja' / f'{self.ID}.jsonl'
         self.log.parent.mkdir(parents=True)
         (self.root / '.claude' / 'sessions').mkdir()
@@ -362,11 +364,103 @@ class WindowsAgentsTest(unittest.TestCase):
         with patch.object(painel, 'AI_MEMORY', program.with_name('ai-memory.exe')), patch.object(painel, 'sh', return_value='') as sh:
             self.assertIsNone(painel.memory_recent())
 
+    def codex_log(self, name, ago, *events):
+        def at(seconds):
+            return datetime.fromtimestamp(self.now - seconds, timezone.utc).isoformat()
+        folder = self.root / painel.WIN_CODEX / '2026' / '12' / '20'
+        folder.mkdir(parents=True, exist_ok=True)
+        rows = [{'type': 'session_meta', 'payload': {'id': name, 'timestamp': at(ago + 50), 'cwd': 'C:\\dev\\loja'}},
+                {'type': 'response_item', 'payload': {'role': 'user', 'content': 'Revise o frete'}, 'timestamp': at(ago + 50)},
+                *({'type': 'event_msg', 'timestamp': at(ago), 'payload': event} for event in events)]
+        path = folder / f'rollout-{name}.jsonl'
+        path.write_text('\n'.join(map(json.dumps, rows)))
+        os.utime(path, (self.now - ago,) * 2)
+        return path
+
+    def test_windows_codex_state_comes_from_its_log(self):
+        done = {'type': 'task_complete', 'last_agent_message': 'Revisado'}
+        for name, ago, events in (('viva', 10, ()), ('quieta', 600, ()), ('largada', 7200, ()), ('pronta', 60, (done,))):
+            self.codex_log(name, ago, *events)
+        self.codex_log('velha', 8 * 86400, done)
+        (self.root / painel.WIN_CODEX / '2026' / '12' / '20' / 'rollout-compactada.jsonl.zst').write_bytes(b'\x28\xb5')
+        with patch.object(painel, '_cache', {}), patch.object(wsl, '_pids', (time.monotonic() + 60, {'codex.exe': frozenset({9})})):
+            agents = {a['key']: a for a in painel.windows_codex(self.now)}
+        self.assertEqual({key: a['status'] for key, a in agents.items()},
+                         {'codex:viva': 'trabalhando', 'codex:quieta': 'parado', 'codex:largada': 'interrompido', 'codex:pronta': 'terminou'})
+        self.assertTrue(all(a['windows'] and a['pid'] is None for a in agents.values()))
+        with patch.object(painel, '_cache', {}):  # programa fechado: nada pode estar trabalhando
+            self.assertNotIn('trabalhando', {a['status'] for a in painel.windows_codex(self.now)})
+
+    def test_big_codex_log_is_not_read_again_right_away(self):
+        path = self.codex_log('grande', 10)
+        with patch.object(painel, '_cache', {}):
+            first = painel.codex_session(path, 30)
+            os.utime(path, (self.now, self.now))
+            self.assertIs(painel.codex_session(path, 30), first)
+            self.assertIsNot(painel.codex_session(path), first, 'no Linux segue lendo a cada mudança')
+
+    def test_windows_gemini_reads_a_copy_of_the_database(self):
+        def at(ago):
+            return datetime.fromtimestamp(self.now - ago, timezone.utc).isoformat(' ')
+        path = self.root / painel.WIN_GEMINI
+        path.parent.mkdir(parents=True)
+        base = sqlite3.connect(path)
+        base.execute('CREATE TABLE conversation_summaries (conversation_id, title, preview, step_count, last_user_input_time, last_modified_time, workspace_uris, status, killed)')
+        for key, ago, state in (('a', 60, 'CASCADE_RUN_STATUS_IDLE'), ('b', 5, 'CASCADE_RUN_STATUS_RUNNING'), ('c', 9 * 86400, 'CASCADE_RUN_STATUS_IDLE')):
+            base.execute('INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?,0)',
+                         (key, '', 'Revise o frete', 4, at(ago + 30), at(ago), '["file:///C:/dev/minha%20loja"]', state))
+        base.commit()
+        base.close()
+        before = path.read_bytes()
+        with patch.object(painel, '_win_gemini', {'sig': None, 'rows': []}), \
+                patch.object(wsl, '_pids', (time.monotonic() + 60, {'agy.exe': frozenset({9})})):
+            agents = {a['key']: painel.decorate(a, self.now) for a in painel.windows_gemini(self.now)}
+        self.assertEqual({key: (a['activity'], a['project'], a['title']) for key, a in agents.items()},
+                         {'gemini:a': ('completed', 'minha loja', 'Revise o frete'), 'gemini:b': ('working', 'minha loja', 'Revise o frete')})
+        self.assertEqual((len(agents['gemini:a']['completed']), agents['gemini:b']['completed']), (1, []))
+        self.assertEqual((path.read_bytes(), sorted(f.name for f in path.parent.iterdir())), (before, [path.name]))
+        path.write_text('isto não é um banco')
+        with patch.object(painel, '_win_gemini', {'sig': None, 'rows': []}):
+            self.assertEqual(painel.windows_gemini(self.now), [])
+
+    def test_delegated_session_points_to_the_claude_that_opened_it(self):
+        def claude(key, folder, command, at):
+            self.write_log(self.log)
+            with self.log.open('a') as stream:
+                stream.write('\n' + json.dumps({'type': 'assistant', 'cwd': folder, 'timestamp': datetime.fromtimestamp(at, timezone.utc).isoformat(),
+                                                'message': {'content': [{'type': 'tool_use', 'id': 'x', 'name': 'Bash', 'input': {'command': command}}]}}))
+            painel._claude_sessions.clear()
+            return {'kind': 'Claude', 'session_key': key, 'delegations': painel.claude_session(self.log).get('delegations', [])}
+        at = self.now - 100
+        same, inside = claude('claude:1', 'C:\\dev\\loja', 'codex exec "revise"', at), claude('claude:2', 'C:\\dev', 'cd ../_wt/orq-7e && agy.exe --model x -p "revise"', at)
+        self.assertEqual(claude('claude:3', 'C:\\dev\\loja', 'codex --version; ls -p', at)['delegations'], [])
+        codex = {'kind': 'Codex', 'dir': 'C:\\dev\\loja', 'started': at + 3}
+        late = {**codex, 'started': at + 300}
+        gemini = {'kind': 'Gemini', 'dir': 'C:\\dev\\_wt\\orq-7e', 'started': at + 8}
+        other = {**gemini, 'dir': 'C:\\dev\\_wt\\orq-7'}
+        painel.mark_delegated([same, inside, codex, late, gemini, other])
+        self.assertEqual([a.get('parent') for a in (codex, late, gemini, other)], ['claude:1', None, 'claude:2', None])
+
+    def test_quota_uses_the_windows_programs_when_linux_has_none(self):
+        exe, agy = self.root / painel.WIN_CODEX_EXE / 'abc' / 'codex.exe', self.root / painel.WIN_AGY
+        for file in (exe, agy):
+            file.parent.mkdir(parents=True)
+            file.touch()
+        with patch.object(painel, 'CODEX_SESSIONS', self.root / 'nada' / 'sessions'), patch.object(painel, 'AGY', self.root / 'nada' / 'agy'):
+            self.assertEqual(painel.codex_program(), (str(exe), {'cwd': '/mnt/c'}))
+            self.assertEqual(painel.agy_place(), (str(agy), self.root / painel.WIN_AGY_DIR, {'cwd': '/mnt/c'}))
+            answer = {'rateLimits': {'planType': 'plus', 'primary': {'usedPercent': 3, 'windowDurationMins': 300, 'resetsAt': 9}, 'secondary': None}}
+            with patch.object(painel, '_codex_quota', {'at': 0.0, 'rows': None}), patch.object(painel, 'ask_program', return_value=answer) as ask:
+                self.assertEqual(painel.codex_quota(self.now)['windows'], [{'minutes': 300, 'used': 3, 'resets_at': 9}])
+                self.assertEqual([method for method, _ in ask.call_args.args[1]], ['initialize', 'account/rateLimits/read'], 'nada que abra conversa')
+                ask.return_value = None
+                self.assertEqual(painel.codex_quota(self.now + 301)['as_of'], self.now, 'sem resposta, fica a última boa')
+
     def test_windows_process_list_survives_a_failure(self):
         listing = '"claude.exe","700","Console","1","200.000 K"\r\n"claude.exe","701","Console","1","80.000 K"\r\n'
         for answer, expected in ((listing, {700, 701}), ('', {500}), ('INFO: nenhuma tarefa\r\n', set())):  # vazio é falha
-            with patch.object(wsl, '_pids', (0.0, frozenset({500}))), patch.object(wsl, 'run', return_value=answer):
-                self.assertEqual(wsl.claude_pids(), expected)
+            with patch.object(wsl, '_pids', (0.0, {'claude.exe': frozenset({500})})), patch.object(wsl, 'run', return_value=answer):
+                self.assertEqual(wsl.agent_pids('claude.exe'), expected)
 
     def test_home_is_only_asked_inside_wsl(self):
         with patch.object(wsl, '_home', (0.0, None)), patch.object(wsl, 'run', side_effect=['C:\\Users\\ana\r\n', f'{self.root}\n']):

@@ -31,7 +31,8 @@ ICON_FONTS = re.compile(r'webdings|wingdings|marlett|symbol|mdl2|fluent icons|mt
 
 _entries: dict[str, float] = {}  # entrada ainda não usada -> até quando vale
 _home: tuple[float, Path | None] = (0.0, None)  # (quando perguntar de novo, pasta do usuário no Windows)
-_pids: tuple[float, frozenset] = (0.0, frozenset())  # (até quando vale, processos do Claude no Windows)
+AGENT_EXES = ('claude.exe', 'codex.exe', 'agy.exe')
+_pids: tuple[float, dict] = (0.0, {})  # (até quando vale, processos de cada agente no Windows)
 _lock = threading.Lock()  # protege _entries e a criação da chave
 
 
@@ -106,15 +107,15 @@ def home() -> Path | None:
     return found
 
 
-def claude_pids() -> frozenset:
-    """Processos do Claude no Windows. Se a consulta falhar, vale a última lista: sessão não some por um tropeço."""
+def agent_pids(name: str) -> frozenset:
+    """Processos de um agente (`claude.exe`...) no Windows. Se a consulta falhar, vale a última lista: sessão não some por um tropeço."""
     global _pids
-    until, pids = _pids
+    until, found = _pids
     if time.monotonic() >= until:
-        if listing := run(TASKLIST, '/FI', 'IMAGENAME eq claude.exe', '/FO', 'CSV', '/NH'):  # sem nenhum, ele responde um aviso, não vazio
-            pids = frozenset(int(pid) for pid in re.findall(r'^"claude\.exe","(\d+)"', listing, re.M | re.I))
-        _pids = (time.monotonic() + PIDS_TTL, pids)
-    return pids
+        if listing := run(TASKLIST, '/FO', 'CSV', '/NH'):  # todos de uma vez: um filtro por nome abriria três programas
+            found = {exe: frozenset(int(pid) for pid in re.findall(rf'^"{re.escape(exe)}","(\d+)"', listing, re.M | re.I)) for exe in AGENT_EXES}
+        _pids = (time.monotonic() + PIDS_TTL, found)
+    return found.get(name, frozenset())
 
 
 def font_names() -> set[str]:
