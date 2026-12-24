@@ -249,6 +249,9 @@ th { font-weight:500; color:var(--muted); }
 .chip { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:0 8px; font-size:var(--fs-xs); font-weight:600; margin-right:6px; }
 .chip-session { color:var(--blue); } .chip-profile { color:var(--green); } .chip-note { color:var(--violet); } .chip-review { color:var(--amber); }
 .memory .note { display:block; margin-top:2px; }
+#memory-form input { flex:1; min-width:180px; padding:7px 10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
+#memory-found, #memory-recent { display:grid; gap:8px; justify-items:start; min-width:0; } :is(#memory-found, #memory-recent) > :is(ul, .plan-text) { width:100%; } #memory-found:empty { display:none; }
+button.link { display:inline; padding:0; font:inherit; text-align:left; color:var(--accent); background:none; border:0; box-shadow:none; } button.link:hover { text-decoration:underline; }
 .error { color:var(--red); }
 .plans { display:grid; gap:12px; }
 .nav-count { min-width:20px; padding:0 6px; border-radius:999px; font-size:var(--fs-xs); font-weight:600; text-align:center; color:var(--amber); background:var(--amber-bg); }
@@ -333,7 +336,11 @@ th { font-weight:500; color:var(--muted); }
         <button id="restore-hidden" type="button">Restaurar cartões ocultos</button>
     </section>
     <section id="consumption" data-tab="visao-geral" aria-label="Consumo dos modelos"></section>
-    <section id="memory" class="card" data-tab="memoria" aria-label="O que os agentes guardaram na memória"></section>
+    <section id="memory" class="card" data-tab="memoria" aria-label="O que os agentes guardaram na memória">
+        <form id="memory-form" class="wall-row"><input id="memory-query" type="search" placeholder="Buscar em tudo que os agentes guardaram" aria-label="Buscar na memória" autocomplete="off" maxlength="200"><button>Buscar</button></form>
+        <div id="memory-found" role="status"></div>
+        <div id="memory-recent"></div>
+    </section>
     <section id="list" class="list" data-tab="sessoes" aria-label="Sessões abertas"></section>
     <section data-tab="terminal" aria-label="Terminais">
         <div id="terminal-home">
@@ -382,6 +389,11 @@ th { font-weight:500; color:var(--muted); }
         <label>Tamanho<output id="text-size-out"></output><input type="range" id="text-size" min="50" max="150" step="5"></label></div>
         <p id="text-warning" class="stale" role="status"></p>
         <div class="wall-row"><button type="button" id="text-reset">Voltar ao padrão</button><span class="note">O terminal e os trechos de código têm fonte própria e não mudam de fonte.</span></div>
+    </section>
+    <section id="voice" class="card" data-tab="personalizacao" aria-label="Avisos" hidden>
+        <h2>Avisos</h2>
+        <div class="wall-row"><label class="check"><input type="checkbox" id="voice-on"> Falar os avisos</label><button type="button" id="voice-test">Ouvir um exemplo</button><span class="note">Diz em voz alta quando um agente termina ou espera você.</span></div>
+        <p id="voice-note" class="stale" role="status"></p>
     </section>
     <section id="history-list" class="list" data-tab="historico" aria-label="Histórico de tarefas"></section>
 </main>
@@ -480,14 +492,53 @@ function usageHtml(u) {
     const head = name => `<h2><span class="dot" aria-hidden="true"></span>${name}</h2>`;
     return `<div class="usage"><article class="card agent-codex">${head('Codex')}${reading(u.codex)}</article><article class="card agent-claude">${head('Claude')}${reading(u.claude_limits)}${claudePie}</article><article class="card agent-gemini">${head('Gemini')}${u.agy_logged_in === false ? '<p class="error">Gemini deslogado. Faça login no agy.</p>' : reading(u.agy_quota)}</article><article class="card agent-kiro">${head('Kiro')}${kiro}</article></div>`;
 }
+const memoryLine = p => {
+    const title = esc(p.title || ''), when = p.updated_at ? `há ${dur(Date.now() / 1000 - p.updated_at)}` : '';
+    return `<li><span class="chip chip-${esc(p.type || 'note')}">${esc(p.label)}</span>${p.place ? `<button type="button" class="link" data-memory="${esc(JSON.stringify(p.place))}">${title || 'Abrir'}</button>` : title}<span class="note">${[when, p.project, p.detail].filter(Boolean).map(esc).join(' · ')}</span></li>`;
+};
+const AGENT_NAME = {'claude-code':'Claude', claude:'Claude', codex:'Codex', antigravity:'Gemini', 'antigravity-cli':'Gemini', gemini:'Gemini', 'gemini-cli':'Gemini', kiro:'Kiro'};
+function mailHtml(rows) {
+    if (!rows?.length) return '';
+    const who = name => AGENT_NAME[name] || name;
+    return `<h2>Recados pendentes · ${rows.length}</h2><p class="note">O que um agente deixou para outro e ninguém pegou ainda.</p><ul class="memory">` + rows.map(m =>
+        `<li><span class="chip chip-review">${m.kind === 'handoff' ? 'Passagem de tarefa' : 'Mensagem'}</span>${esc(m.subject || `de ${who(m.from) || 'um agente'}`)}<span class="note">${[m.at ? `há ${dur(Date.now() / 1000 - m.at)}` : '', m.project, m.subject && m.from ? `de ${who(m.from)}` : '', m.to ? `para ${who(m.to)}` : '', m.body].filter(Boolean).map(esc).join(' · ')}</span></li>`).join('') + '</ul>';
+}
 function memoryHtml(u) {
     const pages = u?.memory;
-    const now = Date.now() / 1000;
-    const line = p => `<li><span class="chip chip-${esc(p.type || 'note')}">${esc(p.label)}</span>${esc(p.title || '')}<span class="note">${[p.updated_at ? `há ${dur(now - p.updated_at)}` : '', p.project, p.detail].filter(Boolean).map(esc).join(' · ')}</span></li>`;
     const body = !u ? '<p class="note">Aguardando leitura do ai-memory.</p>' : !pages ? '<p class="error">A memória não respondeu. Confira se o ai-memory está instalado e ligado.</p>' : !pages.length ? '<p class="note">Nada guardado ainda.</p>'
-        : `<ul class="memory">${pages.map(line).join('')}</ul>`;
-    return '<h2>O que os agentes guardaram na memória</h2>' + body;
+        : `<ul class="memory">${pages.map(memoryLine).join('')}</ul>`;
+    return mailHtml(u?.mail) + '<h2>O que os agentes guardaram por último</h2>' + body;
 }
+let memoryQuery = '', memoryFound = null;  // última busca e o resultado dela, para voltar da página aberta
+function askMemory(request) {
+    if (socket?.readyState !== 1) return;
+    setHtml('memory-found', '<p class="note">Procurando…</p>');
+    socket.send(JSON.stringify(request));
+}
+function memoryResult(result) {
+    const back = `<button type="button" data-memory-back>${memoryFound ? '← Voltar para a busca' : 'Fechar'}</button>`;
+    if (result.type === 'memory_page') {
+        const page = result.found;
+        setHtml('memory-found', back + (page ? `<h2 class="task-title">${esc(page.title)}</h2><p class="note">${esc(page.project)}${page.truncated ? ' · cortado em 50 mil caracteres' : ''}</p><div class="plan-text">${markdown(page.body)}</div>` : `<p class="error">${esc(result.error)}</p>`));
+        document.getElementById('memory').scrollIntoView?.({block:'start'});
+        return;
+    }
+    if (result.query !== memoryQuery) return;  // resposta de uma busca que você já trocou
+    memoryFound = result.error ? null : result.found;
+    setHtml('memory-found', result.error ? `<p class="error">${esc(result.error)}</p>` : foundHtml());
+}
+const foundHtml = () => !memoryFound ? '' : `<h2>${memoryFound.length ? `Achei ${memoryFound.length}${memoryFound.length === 20 ? ' ou mais' : ''} para “${esc(memoryQuery)}”` : `Nada com “${esc(memoryQuery)}”`}</h2><ul class="memory">${memoryFound.map(memoryLine).join('')}</ul>`;
+document.getElementById('memory-form').addEventListener('submit', e => {
+    e.preventDefault();
+    memoryQuery = document.getElementById('memory-query').value.trim();
+    memoryFound = null;
+    if (memoryQuery) askMemory({type:'memory_search', text:memoryQuery}); else setHtml('memory-found', '');
+});
+document.addEventListener('click', e => {
+    const page = e.target.closest?.('[data-memory]');
+    if (page) askMemory({type:'memory_page', place:JSON.parse(page.dataset.memory)});
+    if (e.target.closest?.('[data-memory-back]')) setHtml('memory-found', foundHtml());
+});
 let parents = {};  // session_key -> título, para a marca "delegado por"
 // Markdown do plano e dos documentos: títulos, listas, tabelas, citação, blocos de código, `código`, **negrito** e link http. Todo texto passa por esc().
 function markdown(text) {
@@ -910,7 +961,7 @@ function render(state) {
     document.getElementById('list').innerHTML = `<p class="section">Sessões abertas · ${shown.length} de ${active.length}</p>` + (shown.length ? shown.map(a => card(a)).join('') : '<div class="empty">Nenhuma sessão corresponde aos filtros.</div>');
     document.getElementById('history-list').innerHTML = `<p class="section">Histórico de tarefas · últimos 7 dias · ${done.length}</p>` + (done.length ? done.slice(0, historyLimit).map(a => card(a, true)).join('') : '<div class="empty">Nenhuma conclusão registrada com estes filtros.</div>') + (done.length > historyLimit ? '<button type="button" id="more-history">Mostrar mais tarefas do histórico</button>' : '') + (state.history_error ? `<p class="error">${esc(state.history_error)}</p>` : '');
     document.getElementById('consumption').innerHTML = '<h2>Consumo</h2><p class="note">Valores da última medição de cada modelo.</p>' + usageHtml(state.usage);
-    document.getElementById('memory').innerHTML = memoryHtml(state.usage);
+    setHtml('memory-recent', memoryHtml(state.usage));
     renderTerminals();
     if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
     document.getElementById('updated').className = state.error ? 'updated error' : 'updated fine';
@@ -920,12 +971,41 @@ function render(state) {
     else if (!inPane) document.title = `(${count('working')}) Wallcode${steps.length ? ' · passo de teste esperando você' : plans.length ? ` · ${plans.length} para aprovar` : count('waiting') ? ' · aguardando você' : ''}`;
 }
 // Dentro do WSL não há central de avisos: quem mostra é a página, pelo Chrome do Windows, aberta ou minimizada.
+// Fala um aviso por vez, com a voz em português do navegador. Aviso atrasado não interessa: a fila guarda só três.
+const speech = {
+    queue: [], active: null,
+    voice: () => globalThis.speechSynthesis?.getVoices().find(v => /^pt[-_]BR$/i.test(v.lang)),
+    say(text) {
+        if (!globalThis.speechSynthesis || !text) return;
+        if (this.queue.length >= 3) this.queue.shift();
+        this.queue.push(text);
+        this.next();
+    },
+    next() {
+        if (this.active || !this.queue.length) return;
+        const said = new SpeechSynthesisUtterance(this.queue.shift()), voice = this.voice();
+        said.lang = 'pt-BR';
+        if (voice) said.voice = voice;
+        said.onend = said.onerror = () => { if (this.active === said) { this.active = null; this.next(); } };
+        this.active = said;  // guardado também para o navegador não descartar a fala no meio
+        speechSynthesis.speak(said);
+    },
+};
+function sayNotices(news) {
+    if (!load('voice', false) || inPane || inWindow) return;
+    for (const n of news) {
+        if (n.id <= load('spoken', 0)) continue;  // outra janela do painel já falou
+        save('spoken', n.id);
+        speech.say(n.title);
+    }
+}
 let noticed = null;  // último aviso já visto; null até a primeira resposta, para não repetir os antigos ao abrir
 function showNotices(state) {
     const list = state.notices || [], news = noticed === null ? [] : list.filter(n => n.id > noticed), permission = globalThis.Notification?.permission;
     noticed = Math.max(noticed ?? 0, ...list.map(n => n.id));
     setHtml('notices-banner', state.wsl && permission === 'default' ? '<div class="plan-banner"><span>Os avisos do Windows estão desligados.</span><button type="button" data-notices>Ligar avisos</button></div>' : '');
     document.getElementById('locked').hidden = !locked() || inPane;
+    sayNotices(news);
     if (permission !== 'granted' || inPane || inWindow) return;
     for (const n of news) {
         const shown = new Notification(n.title, {body:n.text, tag:'wallcode-' + n.id});  // com a mesma marca, duas janelas mostram um aviso só
@@ -935,6 +1015,7 @@ function showNotices(state) {
 let pageVersion = null;  // versão do index.html que esta página carregou
 function receive(state) {
     if (state.terminal_result) { terminalResult(state.terminal_result); return; }
+    if (state.memory_result) { memoryResult(state.memory_result); return; }
     // O painel foi atualizado: recarrega sozinho (no VS Code o F5 não recarrega), sem perder o que você está escrevendo.
     pageVersion ??= state.page;
     if (state.page !== pageVersion && !inPane && !busy()) { location.reload(); return; }
@@ -1705,6 +1786,13 @@ function showLook() {
 }
 darkTheme?.addEventListener('change', showLook);
 let fontsAsked = false;
+function showVoice() {  // no Linux quem avisa é o sistema: a página não recebe os avisos
+    document.getElementById('voice').hidden = !latest?.wsl || !location.hash.startsWith('#personalizacao');
+    document.getElementById('voice-on').checked = load('voice', false);
+    document.getElementById('voice-note').textContent = speech.voice() ? '' : 'O navegador não achou uma voz em português do Brasil. O aviso pode sair com sotaque ou mudo.';
+}
+document.getElementById('voice-on').addEventListener('change', e => save('voice', e.target.checked));
+document.getElementById('voice-test').addEventListener('click', () => speech.say('Claude terminou'));
 async function loadFonts() {  // só quando a aba abre
     if (fontsAsked) return;
     fontsAsked = true;
@@ -1925,6 +2013,7 @@ function showTab() {
     document.getElementById('terminal-home').hidden = !!inTerminal;
     document.getElementById('terminal-view').hidden = !inTerminal;
     document.querySelectorAll('[data-tab]').forEach(el => { el.hidden = !el.dataset.tab.split(' ').includes(tab); });
+    showVoice();
     document.querySelectorAll('nav a').forEach(a => a.getAttribute('href') === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
     scrollTo(0, 0);
     if (inTerminal && !layout) enterTerminal(inTerminal); else leaveTerminal();  // por último: o terminal mede a área já visível

@@ -54,6 +54,8 @@ MEMORY_PREFIX = os.environ.get('PAINEL_MEMORIA_PREFIXO', '')
 AI_MEMORY = HOME / '.local' / 'lib' / 'ai-memory' / 'ai-memory'
 AGY = HOME / '.local' / 'bin' / 'agy'  # caminho completo: o PATH do serviço systemd não tem ~/.local/bin
 WIN_MEMORY = Path('AppData', 'Local', 'Programs', 'ai-memory', 'ai-memory.exe')  # na pasta do usuário do Windows
+MAIL_EVERY = 300  # segundos entre leituras dos recados: são duas consultas por projeto
+MAIL_PROJECTS = 10
 KIRO_CLI = HOME / '.local' / 'bin' / 'kiro-cli'
 PROC_DIR = Path('/proc')
 PLAN_MAX = 50_000  # caracteres de um plano do Claude
@@ -401,7 +403,7 @@ def claude_row(pid: int, age: int, folder: str | None, session_id: str | None, r
             'status': 'trabalhando' if active and idle <= STALL else 'parado',
             'age': age, 'idle': int(idle), 'prompt': info.get('prompt', '(ainda sem sessão no log)')[:400], 'first': info.get('first', ''), 'last': short(info.get('last', '')), 'asked_at': info.get('asked_at'),
             'step': info.get('step', ''), 'steps': info.get('steps', 0), 'final': info.get('final', ''),
-            'task': {**info.get('task', {}), 'active': active, 'waiting': registry.get('status') in ('waiting_permission', 'permission', 'waiting_input') or info.get('task', {}).get('waiting', False)},
+            'task': {**info.get('task', {}), 'active': active, 'waiting': registry.get('status') in ('waiting', 'waiting_permission', 'permission', 'waiting_input') or info.get('task', {}).get('waiting', False)},
             'completed': info.get('completed', []), 'plan': info.get('plan'), 'said': info.get('said', ''), 'files': [], 'pid': pid}
 
 
@@ -659,15 +661,31 @@ def project_name(raw: str) -> str:
     return re.sub(rf'^v3-(?:{MEMORY_PREFIX})?', '', raw)
 
 
-def memory_recent() -> list[dict] | None:
-    """Últimas páginas gravadas no ai-memory, de todos os projetos, em português simples."""
+def ai_memory(*args: str):
+    """Resposta em JSON do ai-memory, do Linux ou só do Windows. None com ele fora do ar ou sem o binário."""
     program, home = AI_MEMORY, None if AI_MEMORY.exists() else wsl.home()
     if home and (home / WIN_MEMORY).exists():  # instalado só no Windows
         program = home / WIN_MEMORY
     try:
-        pages = json.loads(sh(str(program), 'recent', '--global', '--json', '-n', '30', cwd='/mnt/c' if home else None))
+        return json.loads(sh(str(program), *args, cwd='/mnt/c' if home else None))
     except json.JSONDecodeError:
-        return None  # ai-memory fora do ar ou sem o binário
+        return None
+
+
+def page_kind(path: str) -> dict:
+    """Rótulo de uma página da memória pela pasta em que ela está."""
+    kind = 'session' if path.startswith('sessions/') else 'profile' if path.startswith('profile/') else 'note'
+    return {'type': kind, 'label': {'session': 'Conversa', 'profile': 'Preferência sua', 'note': 'Anotação'}[kind]}
+
+
+def page_place(page: dict) -> dict:
+    """O que a página do painel devolve para abrir o texto inteiro."""
+    return {key: str(page.get(key) or '') for key in ('workspace', 'project', 'path')}
+
+
+def memory_recent() -> list[dict] | None:
+    """Últimas páginas gravadas no ai-memory, de todos os projetos, em português simples."""
+    pages = ai_memory('recent', '--global', '--json', '-n', '30')
     if not isinstance(pages, list):
         return None
     items, reviews = [], []
@@ -680,15 +698,11 @@ def memory_recent() -> list[dict] | None:
         if path.startswith('_lint/'):
             reviews.append((item, snippet))  # o ai-memory grava um relatório por projeto: vira uma linha só
             continue
-        if path.startswith('sessions/'):
-            item['label'], item['type'] = 'Conversa', 'session'
+        item.update(page_kind(path), place=page_place(p))
+        if item['type'] == 'session':
             item['detail'] = re.sub(r'\bprompts?\b', lambda m: 'pedidos' if m.group(0) == 'prompts' else 'pedido', snippet)
             item['detail'] = item['detail'].replace(', over ', ' em ').rstrip('.')
             item['detail'] = re.sub(r'(\d+)([hms])\b', lambda m: f"{m.group(1)} {({'h': 'h', 'm': 'min', 's': 's'})[m.group(2)]}", item['detail'])
-        elif path.startswith('profile/'):
-            item['label'], item['type'] = 'Preferência sua', 'profile'
-        else:
-            item['label'], item['type'] = 'Anotação', 'note'
         items.append(item)
     if reviews:
         found = sum(int(m.group(1)) for _, s in reviews if (m := re.search(r'(\d+) finding', s)))
@@ -700,6 +714,67 @@ def memory_recent() -> list[dict] | None:
         items.append({'label': 'Revisão automática', 'type': 'review', 'title': '', 'project': '', 'detail': detail,
                       'updated_at': max((i['updated_at'] or 0) for i, _ in reviews) or None})
     return sorted(items, key=lambda i: -(i['updated_at'] or 0))[:10]
+
+
+def memory_search(text: str) -> list[dict] | None:
+    """Páginas que têm todas as palavras, em qualquer projeto. Entre aspas, nenhuma vira operador da busca."""
+    words = re.findall(r'[^\s"]+', text)[:12]
+    pages = ai_memory('search', '--global', '--json', '-n', '20', '--', ' '.join(f'"{word}"*' for word in words)) if words else []
+    if not isinstance(pages, list):
+        return None
+    return [{'project': project_name(p.get('project') or ''), 'title': clean_text(p.get('title'))[:160], 'place': page_place(p),
+             'detail': short(clean_text(re.sub(r'</?mark>|^#+ ', '', str(p.get('snippet') or ''), flags=re.M)), 240), **page_kind(str(p.get('path') or ''))}
+            for p in pages if isinstance(p, dict)]
+
+
+def memory_page(place) -> dict | None:
+    """Texto inteiro de uma página."""
+    if not isinstance(place, dict) or not all(isinstance(place.get(key), str) and place[key] for key in ('workspace', 'project', 'path')):
+        return None
+    page = ai_memory('read-page', '--json', *(f'--{key}={place[key]}' for key in ('workspace', 'project', 'path')))
+    if not isinstance(page, dict) or not isinstance(page.get('body'), str):
+        return None
+    return {'title': clean_text(page.get('title'))[:160], 'project': project_name(place['project']), 'body': page['body'][:PLAN_MAX],
+            'truncated': len(page['body']) > PLAN_MAX}
+
+
+_mail: dict = {'at': 0.0, 'rows': []}
+
+
+def memory_mail(now: float) -> list[dict]:
+    """O que um agente deixou para outro e ninguém pegou. Só lista: pegar um recado (`message pop`) o apagaria da caixa."""
+    if now - _mail['at'] < MAIL_EVERY:
+        return _mail['rows']
+    _mail['at'] = now
+    projects = ai_memory('list-projects', '--json')
+    if not isinstance(projects, list):
+        return _mail['rows']  # fora do ar: vale a última lista
+    recent = sorted((p for p in projects if isinstance(p, dict) and (timestamp(p.get('last_updated')) or 0) > now - HISTORY_DAYS * 86400),
+                    key=lambda p: p['last_updated'], reverse=True)[:MAIL_PROJECTS]
+    rows = []
+    for project in recent:
+        name = str(project.get('project_name') or '')
+        scope = (f"--workspace={project.get('workspace_name')}", f'--project={name}', '--json')
+        for kind, found in (('handoff', ai_memory('handoffs', *scope)), ('message', ai_memory('message', 'list', *scope))):
+            for item in found if isinstance(found, list) else []:
+                if isinstance(item, dict):
+                    at = timestamp(item.get('created_at')) or (item.get('created_at_ms') or 0) / 1000 or None
+                    rows.append({'kind': kind, 'project': project_name(name), 'from': str(item.get('from_agent') or ''), 'to': str(item.get('to_agent') or ''),
+                                 'subject': clean_text(item.get('subject'))[:160], 'body': clean_text(item.get('body'))[:600], 'at': at})
+    _mail['rows'] = sorted(rows, key=lambda row: -(row['at'] or 0))
+    return _mail['rows']
+
+
+def memory_action(connection, message: dict) -> dict:
+    """Busca ou abre uma página da memória, a pedido da página do painel."""
+    kind, reply = message['type'], {'type': message['type'], 'query': message.get('text'), 'place': message.get('place')}
+    if not trusted(connection, connection.request):
+        return {**reply, 'error': 'Abra o painel pelo ícone para ler a memória.'}
+    if kind == 'memory_search' and isinstance(message.get('text'), str):
+        found = memory_search(message['text'][:200])
+    else:
+        found = memory_page(message.get('place')) if kind == 'memory_page' else None
+    return {**reply, 'found': found} if found is not None else {**reply, 'error': 'A memória não respondeu. Tente de novo.'}
 
 
 def agy_agents(procs: list[dict], now: float) -> list[dict]:
@@ -960,7 +1035,7 @@ def kiro_usage(now: float) -> dict:
 
 def usage(now: float) -> dict:
     return {'codex': codex_limits(), 'claude_limits': claude_limits(), 'claude': claude_usage(now),
-            'agy_logged_in': agy_login(), 'agy_quota': agy_quota(now), 'kiro': kiro_usage(now), 'kiro_quota': kiro_quota(now), 'memory': memory_recent()}
+            'agy_logged_in': agy_login(), 'agy_quota': agy_quota(now), 'kiro': kiro_usage(now), 'kiro_quota': kiro_quota(now), 'memory': memory_recent(), 'mail': memory_mail(now)}
 
 
 def announce(title: str, text: str, to: str = '', link: str = '') -> None:
@@ -1744,6 +1819,8 @@ def read_decisions(connection, closed: threading.Event) -> None:
                 continue
             if isinstance(message, dict) and str(message.get('type')).startswith('terminal_'):
                 connection.send(json.dumps({'terminal_result': terminal_action(connection, message)}))
+            elif isinstance(message, dict) and message.get('type') in ('memory_search', 'memory_page'):
+                connection.send(json.dumps({'memory_result': memory_action(connection, message)}))
             else:
                 decide(message, trusted(connection, connection.request))
     except ConnectionClosed:

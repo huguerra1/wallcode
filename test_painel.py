@@ -7,6 +7,7 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import painel
@@ -570,6 +571,62 @@ for line in sys.stdin:
             self.assertEqual(painel.project_name('v3-acme-loja'), 'loja')
         with patch.object(painel, 'sh', return_value=''):
             self.assertIsNone(painel.memory_recent())
+
+    def test_official_waiting_status_means_your_turn(self):
+        row = painel.claude_row(1, 10, '/tmp/x', 's', {'status': 'waiting', 'waitingFor': 'permission prompt'}, {}, self.now)
+        self.assertTrue(row['task']['waiting'])
+
+    def test_memory_search_quotes_words_and_opens_the_page(self):
+        page = {'workspace': 'default', 'project': 'v3-frota', 'path': 'sessions/x.md', 'title': 'Frete', 'snippet': '# Pedido\n<mark>frete</mark> errado'}
+        with patch.object(painel, 'sh', return_value=json.dumps([page])) as sh:
+            found, = painel.memory_search('frete "OR -x')
+        self.assertEqual(sh.call_args.args[-2:], ('--', '"frete"* "OR"* "-x"*'), 'nada do que você digita vira opção ou operador')
+        self.assertEqual((found['project'], found['label'], found['detail']), ('frota', 'Conversa', 'Pedido frete errado'))
+        self.assertEqual(found['place'], {'workspace': 'default', 'project': 'v3-frota', 'path': 'sessions/x.md'})
+        with patch.object(painel, 'sh', return_value=json.dumps({**page, 'body': 'a' * (painel.PLAN_MAX + 1)})) as sh:
+            opened = painel.memory_page(found['place'])
+            self.assertEqual((len(opened['body']), opened['truncated']), (painel.PLAN_MAX, True))
+            self.assertIn('--path=sessions/x.md', sh.call_args.args)
+            self.assertIsNone(painel.memory_page({'workspace': 'default', 'project': '', 'path': 'x'}))
+        with patch.object(painel, 'sh', return_value='') as sh:
+            self.assertIsNone(painel.memory_search('frete'))
+            self.assertIsNone(painel.memory_page(found['place']))
+            sh.reset_mock()
+            self.assertEqual(painel.memory_search('  '), [])
+            sh.assert_not_called()
+
+    def test_memory_mail_only_lists_recent_projects(self):
+        def iso(days):
+            return datetime.fromtimestamp(self.now - days * 86400, timezone.utc).isoformat()
+        calls = []
+
+        def answer(*args):
+            calls.append(args)
+            if args[0] == 'list-projects':
+                return [{'workspace_name': 'default', 'project_name': 'v3-loja', 'last_updated': iso(1)},
+                        {'workspace_name': 'default', 'project_name': 'velho', 'last_updated': iso(30)}]
+            if args[0] == 'handoffs':
+                return [{'id': '1', 'from_agent': 'claude-code', 'to_agent': None, 'created_at_ms': (self.now - 60) * 1000}]
+            return [{'from_agent': 'codex', 'to_agent': 'claude-code', 'subject': 'API mudou', 'body': 'Use a v2', 'created_at': iso(2)}]
+        with patch.object(painel, '_mail', {'at': 0.0, 'rows': []}), patch.object(painel, 'ai_memory', side_effect=answer):
+            handoff, note = painel.memory_mail(self.now)
+            self.assertEqual((handoff['kind'], handoff['project'], handoff['from']), ('handoff', 'loja', 'claude-code'))
+            self.assertEqual((note['subject'], note['to'], round(self.now - note['at'])), ('API mudou', 'claude-code', 2 * 86400))
+            self.assertEqual(len(calls), 3)
+            painel.memory_mail(self.now + 10)
+            self.assertEqual(len(calls), 3, 'entre leituras vale a última')
+        self.assertFalse([c for c in calls if 'pop' in c], 'pegar o recado o tiraria da caixa')
+        with patch.object(painel, '_mail', {'at': 0.0, 'rows': [1]}), patch.object(painel, 'ai_memory', return_value=None):
+            self.assertEqual(painel.memory_mail(self.now), [1])
+
+    def test_memory_request_needs_the_panel_page(self):
+        connection = SimpleNamespace(request=None)
+        with patch.object(painel, 'trusted', return_value=False), patch.object(painel, 'ai_memory') as ask:
+            self.assertIn('ícone', painel.memory_action(connection, {'type': 'memory_search', 'text': 'x'})['error'])
+            ask.assert_not_called()
+        with patch.object(painel, 'trusted', return_value=True), patch.object(painel, 'ai_memory', return_value=[]):
+            self.assertEqual(painel.memory_action(connection, {'type': 'memory_search', 'text': 'x'})['found'], [])
+            self.assertIn('error', painel.memory_action(connection, {'type': 'memory_page', 'place': 'x'}))
 
 
 class NotificationTest(unittest.TestCase):

@@ -443,6 +443,38 @@ const settle = () => new Promise(done => setImmediate(done));
     assert.deepEqual(opened, [['/?janela=1#terminal/portal', 'wallcode-portal', 'popup,width=1100,height=720']]);
     assert.equal(sentCount(), beforeShots, 'no Windows quem abre a janela é a página');
     vm.runInContext('view = null', context);
+    // aviso falado: só com a opção ligada, uma vez cada, no máximo três na fila
+    const spoken = [];
+    Object.assign(context, {SpeechSynthesisUtterance:class { constructor(text) { this.text = text; } },
+        speechSynthesis:{getVoices:() => [{lang:'en-US'}, {lang:'pt-BR', name:'Maria'}], speak:u => spoken.push(u)}});
+    const notice = (id, title) => ({id, title, text:'', to:'#sessoes'});
+    vm.runInContext("sayNotices([{id:1, title:'mudo'}])", context);
+    assert.equal(spoken.length, 0, 'desligado de início');
+    vm.runInContext("save('voice', true)", context);
+    context.fakeNews = [notice(2, 'Claude terminou'), notice(3, 'Codex terminou')];
+    vm.runInContext('sayNotices(fakeNews); sayNotices(fakeNews)', context);
+    assert.deepEqual(spoken.map(u => [u.text, u.lang, u.voice.name]), [['Claude terminou', 'pt-BR', 'Maria']]);
+    spoken[0].onend();
+    assert.equal(spoken[1].text, 'Codex terminou', 'o próximo espera o anterior acabar');
+    vm.runInContext("for (const t of 'abcd') speech.say(t)", context);
+    assert.deepEqual([...vm.runInContext('speech.queue', context)], ['b', 'c', 'd'], 'aviso velho sai da fila');
+    vm.runInContext("speech.queue = []; speech.active = null; save('voice', false)", context);
+    // memória: busca, página aberta e recados
+    const place = {workspace:'default', project:'v3-frota', path:'sessions/x.md'};
+    const remember = memory_result => sockets[0].onmessage({data:JSON.stringify({memory_result})});
+    vm.runInContext("memoryQuery = 'frete'", context);
+    remember({type:'memory_search', query:'antiga', found:[{title:'não aparece'}]});
+    assert.doesNotMatch(elements['memory-found'].innerHTML || '', /não aparece/, 'resposta de uma busca já trocada');
+    remember({type:'memory_search', query:'frete', found:[{title:'Frete <b>', label:'Conversa', type:'session', project:'frota', detail:'pedido', place}]});
+    assert.match(elements['memory-found'].innerHTML, /Achei 1 para “frete”[\s\S]*data-memory="[^"]*sessions\/x\.md[^"]*">Frete &lt;b&gt;/);
+    remember({type:'memory_page', found:{title:'Frete', project:'frota', body:'# Oi\n<script>x</script>', truncated:false}});
+    assert.match(elements['memory-found'].innerHTML, /Voltar para a busca/);
+    assert.doesNotMatch(elements['memory-found'].innerHTML, /<script>/);
+    remember({type:'memory_page', error:'A memória não respondeu. Tente de novo.'});
+    assert.match(elements['memory-found'].innerHTML, /class="error">A memória não respondeu/);
+    const mail = vm.runInContext("mailHtml([{kind:'message', project:'loja', from:'codex', to:'claude-code', subject:'API mudou', body:'Use a v2', at:1}])", context);
+    assert.match(mail, /Recados pendentes · 1[\s\S]*API mudou[\s\S]*loja · de Codex · para Claude · Use a v2/);
+    assert.equal(vm.runInContext('mailHtml([])', context), '');
     // sem a chave, a página só mostra
     windows([], {control:false});
     assert.deepEqual([elements.locked.hidden, vm.runInContext('locked()', context)], [false, true]);
@@ -456,5 +488,5 @@ const settle = () => new Promise(done => setImmediate(done));
     vm.runInContext('view = null', context);
     const timersBefore = timers.length;
     sockets[0].onclose(); assert.equal(timers[timersBefore].ms,2000); timers[timersBefore].fn(); assert.equal(sockets.length,2);
-    console.log('Tela: resumo, filtros, detalhes, ocultação, duração, consumo, recomendação de CLI, plano do Claude, testes guiados, terminal, Windows e reconexão — OK');
+    console.log('Tela: resumo, filtros, detalhes, ocultação, duração, consumo, recomendação de CLI, plano do Claude, testes guiados, terminal, Windows, voz, memória e reconexão — OK');
 })().catch(error => { console.error(error); process.exit(1); });
