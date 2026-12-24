@@ -138,7 +138,7 @@ pre { background:var(--code); border:1px solid var(--line); border-radius:6px; p
 .terminal-bar .buttons { margin-left:auto; display:flex; gap:8px; }
 .terminal-bar :is(.end-x, .more-x) { flex-shrink:0; display:grid; place-items:center; width:30px; height:30px; padding:0; }
 :is(.end-x, .more-x, .tab-x) svg { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.6; pointer-events:none; }
-#terminal-screen { box-sizing:content-box; flex:1; min-height:200px; padding:6px; background:#121212; border:1px solid var(--line); border-radius:8px; overflow:hidden; }  /* content-box: o FitAddon não desconta margem e borda, e a última linha saía cortada */
+#terminal-screen { box-sizing:content-box; flex:1; min-height:200px; padding:6px; background:#000; border:1px solid var(--line); border-radius:8px; overflow:hidden; }  /* content-box: o FitAddon não desconta margem e borda, e a última linha saía cortada */
 /* navegador: a imagem vem do Chrome sem janela do painel; lista e aviso são desenhados aqui */
 .web-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; font-size:var(--fs-sm); }
 .web-bar button, .web-bar select, .web-bar input, .web-bar a { height:32px; padding:4px 9px; font-size:var(--fs-sm); }
@@ -942,7 +942,7 @@ function enterTerminal(name) {
         return;
     }
     const box = document.getElementById('terminal-screen');
-    const term = new Terminal({fontSize:14, fontFamily:'"JetBrains Mono","Ubuntu Mono","DejaVu Sans Mono","Cascadia Mono",monospace', scrollback:0, cursorBlink:true, theme:{background:'#121212'}});
+    const term = new Terminal({fontSize:14, fontFamily:'"JetBrains Mono","Ubuntu Mono","DejaVu Sans Mono","Cascadia Mono",monospace', scrollback:0, cursorBlink:true, theme:{background:'#000000', cursor:'#fcee0a', cursorAccent:'#000000'}});
     const fit = new FitAddon.FitAddon();
     const bytes = new TextEncoder();
     const mine = view = {name, term, status:'conectando…', timer:null};
