@@ -493,6 +493,9 @@ const settle = () => new Promise(done => setImmediate(done));
     assert.match(elements['review-bar'].innerHTML, /Comentários enviados ao Claude/);
     reviewed({type:'review_comments', dir:'/dev/loja', error:'Essa revisão não está mais aberta.'});
     assert.deepEqual([elements.review.hidden, elements['review-error'].textContent], [true, 'Essa revisão não está mais aberta.']);
+    const waste = vm.runInContext("wasteHtml({Windows:{sessions:28, cost:44.1, waste:4.5, percent:10.3, as_of:Date.now()/1000, items:[{title:'Conversas <b>', tip:'Comece outra', tokens:4395966, measured:true}, {title:'y', tip:'z', tokens:3750, measured:false}]}})", context);
+    assert.match(waste, /não são a sua fatura[\s\S]*<strong>10%<\/strong>[\s\S]*US\$ 4,50 de US\$ 44,10, em 28 sessões[\s\S]*Conversas &lt;b&gt;[\s\S]*4,4 mi de tokens · Comece outra[\s\S]*4 mil de tokens, estimado/);
+    assert.equal(vm.runInContext('wasteHtml({}) + wasteHtml(undefined)', context), '');
     // pull requests
     const pulls = vm.runInContext("pullsHtml({as_of:Date.now()/1000, items:[{url:'https://github.com/a/b/pull/1', number:1, title:'Frete <i>', repo:'a/b', state:'failed', failed:['testes'], draft:false, conflict:true, review:'changes', updated_at:1}]})", context);
     assert.match(pulls, /pull full">testes falharam<[\s\S]*href="https:\/\/github\.com\/a\/b\/pull\/1"[\s\S]*#1 Frete &lt;i&gt;[\s\S]*a\/b · falhou: testes · com conflito · pediram mudança/);

@@ -250,6 +250,7 @@ th { font-weight:500; color:var(--muted); }
 .chip.pull.full { color:var(--red); } .chip.pull.warn { color:var(--amber); } .chip.pull.ok { color:var(--green); } #pulls:empty { display:none; } #pulls a { color:var(--ink); }
 #review-page { display:block; width:100%; height:calc(100dvh - 260px); min-height:420px; margin-top:12px; border:1px solid var(--line); border-radius:8px; background:var(--card-solid); }
 #review-bar, #review-list:not(:empty) { margin-top:12px; } #review-bar textarea { width:100%; min-height:96px; padding:8px 10px; font:var(--fs-sm)/1.5 ui-monospace,monospace; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
+.waste { margin-top:12px; } .waste-places { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:12px 28px; } .waste-places section { display:grid; gap:8px; align-content:start; } .waste h3 { margin:0; font-size:var(--fs-md); }
 .chip-session { color:var(--blue); } .chip-profile { color:var(--green); } .chip-note { color:var(--violet); } .chip-review { color:var(--amber); }
 .memory .note { display:block; margin-top:2px; }
 #memory-form input { flex:1; min-width:180px; padding:7px 10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
@@ -485,6 +486,15 @@ function recommendationHtml(usage) {
     const winners = candidates.filter(item => item.perDay === best).map(item => item.name);
     const rate = best < 0.1 ? '&lt;0,1' : best.toLocaleString('pt-BR', {maximumFractionDigits: 1});
     return `<span class="badge recommended" title="Menor cota livre por dia entre as janelas, considerando o tempo até cada renovação">${winners.length === 1 ? 'CLI recomendada' : 'CLIs recomendadas'} · ${winners.join(' e ')} · ${rate} p.p./dia</span>`;
+}
+const millions = n => n >= 1e6 ? `${(n / 1e6).toLocaleString('pt-BR', {maximumFractionDigits:1})} mi` : `${Math.max(1, Math.round(n / 1e3))} mil`;
+const dollars = n => `US$ ${n.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
+function wasteHtml(places) {  // sem o CodeBurn, ou antes da primeira leitura, o cartão não aparece
+    const list = Object.entries(places || {});
+    if (!list.length) return '';
+    return `<article class="card waste"><h2>Para onde vai o limite do Claude</h2><p class="note">Últimos 30 dias, pelo CodeBurn. Os valores são a preço de API: servem para comparar, não são a sua fatura.</p><div class="waste-places">${list.map(([name, w]) =>
+        `<section><h3>${esc(name)}</h3><p>Dava para evitar cerca de <strong>${Math.round(w.percent)}%</strong> do gasto <span class="note">(${dollars(w.waste)} de ${dollars(w.cost)}, em ${w.sessions} ${w.sessions === 1 ? 'sessão' : 'sessões'})</span></p>${w.items.length ? `<ul class="memory">${w.items.map(item =>
+            `<li><strong>${esc(item.title)}</strong> <span class="note">${item.tokens ? `${millions(item.tokens)} de tokens${item.measured ? '' : ', estimado'} · ` : ''}${esc(item.tip)}</span></li>`).join('')}</ul>` : '<p class="note">Nada fora do lugar.</p>'}<p class="note">Medido há ${dur(Date.now() / 1000 - w.as_of)}</p></section>`).join('')}</div></article>`;
 }
 function usageHtml(u) {
     if (!u) return '<p class="note">Aguardando leitura de consumo.</p>';
@@ -1053,7 +1063,7 @@ function render(state) {
     const focus = document.activeElement?.dataset?.focus;
     document.getElementById('list').innerHTML = `<p class="section">Sessões abertas · ${shown.length} de ${active.length}</p>` + (shown.length ? shown.map(a => card(a)).join('') : '<div class="empty">Nenhuma sessão corresponde aos filtros.</div>');
     document.getElementById('history-list').innerHTML = `<p class="section">Histórico de tarefas · últimos 7 dias · ${done.length}</p>` + (done.length ? done.slice(0, historyLimit).map(a => card(a, true)).join('') : '<div class="empty">Nenhuma conclusão registrada com estes filtros.</div>') + (done.length > historyLimit ? '<button type="button" id="more-history">Mostrar mais tarefas do histórico</button>' : '') + (state.history_error ? `<p class="error">${esc(state.history_error)}</p>` : '');
-    document.getElementById('consumption').innerHTML = '<h2>Consumo</h2><p class="note">Valores da última medição de cada modelo.</p>' + usageHtml(state.usage);
+    document.getElementById('consumption').innerHTML = '<h2>Consumo</h2><p class="note">Valores da última medição de cada modelo.</p>' + usageHtml(state.usage) + wasteHtml(state.usage?.waste);
     setHtml('memory-recent', memoryHtml(state.usage));
     setHtml('pulls', pullsHtml(state.pulls));
     renderReview();

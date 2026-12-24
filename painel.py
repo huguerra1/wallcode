@@ -33,6 +33,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 # O serviço usa -I; permite apenas os módulos locais desta pasta.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import desperdicio
 import fundos
 import github
 import navegador
@@ -1216,7 +1217,7 @@ def kiro_usage(now: float) -> dict:
 
 def usage(now: float) -> dict:
     return {'codex': codex_quota(now), 'claude_limits': claude_limits(), 'claude': claude_usage(now),
-            'agy_logged_in': agy_login(), 'agy_quota': agy_quota(now), 'kiro': kiro_usage(now), 'kiro_quota': kiro_quota(now), 'memory': memory_recent(), 'mail': memory_mail(now)}
+            'agy_logged_in': agy_login(), 'agy_quota': agy_quota(now), 'kiro': kiro_usage(now), 'kiro_quota': kiro_quota(now), 'memory': memory_recent(), 'mail': memory_mail(now), 'waste': desperdicio.waste(now)}
 
 
 def announce(title: str, text: str, to: str = '', link: str = '') -> None:
