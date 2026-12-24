@@ -68,6 +68,9 @@ sequenceDiagram
 
 O princípio é o mesmo em toda parte: **se o Wallcode falhar, o agente pergunta no terminal**, como sempre fez.
 
+O **freio** segue o mesmo caminho, com o `freio_hook.py` no lugar do `plan_hook.py`. As regras ficam no `freio.py`, e o hook só fala com o painel
+quando uma delas casa: comando comum não espera nada. Sem resposta da página, ele devolve `ask`, e o Claude pergunta no terminal.
+
 ## Um passo de teste
 
 ```mermaid
@@ -130,7 +133,7 @@ colado no lugar.
 | Endereço | Quem usa | Quem pode |
 | --- | --- | --- |
 | `/ws` | Página | Página do Wallcode e programas locais |
-| `/plano`, `/passo`, `/documento` | Hooks e MCP | Página do Wallcode e programas locais |
+| `/plano`, `/comando`, `/passo`, `/documento` | Hooks e MCP | Página do Wallcode e programas locais |
 | `/terminal`, `/navegador`, `/fundo` | Página | Só a página do Wallcode, aberta pelo mesmo usuário do Linux ou pelo ícone do Windows |
 | `/agente-navegador` | `painel_mcp.py` | Só programa do mesmo usuário |
 | `/entrada` | `windows/abrir` | Só programa do mesmo usuário, e só no WSL |
@@ -159,4 +162,7 @@ Os motivos estão em [seguranca.md](seguranca.md).
 - **Divisões são iframes.** Cada uma é uma página completa, então uma aba não precisa saber que existem outras.
 - **No Windows, a janela não é a do Linux.** O Chrome do Ubuntu até abre lá, mas ganha uma moldura clara, não mostra avisos e, só de
   ficar aberto, impede o WSL de devolver memória.
+- **O Hunk numa janela à parte.** Até a versão 0.26 a página dele recusa ser mostrada dentro de outra. O painel confere isso a cada revisão e usa a
+  aba quando puder.
+- **Projeto do Windows revisado com outra configuração do Git.** Visto do WSL, o fim de linha do Windows faria todo arquivo parecer alterado.
 - **Nomes em `painel`.** O projeto mudou de nome depois. Trocar o socket do tmux deixaria órfãos os terminais abertos.

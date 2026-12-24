@@ -1,11 +1,12 @@
 # As abas
 
-O Wallcode tem nove abas no topo e o botão **Dividir**, que põe até quatro delas na mesma tela. A página se atualiza sozinha.
+O Wallcode tem dez abas no topo e o botão **Dividir**, que põe até quatro delas na mesma tela. A página se atualiza sozinha.
 
 | Aba | Endereço | Precisa configurar? |
 | --- | --- | --- |
 | [Visão geral](#visão-geral) | `#visao-geral` | Não |
 | [Aprovações](#aprovações) | `#planos` | Hooks do Claude Code |
+| [Revisão](#revisão) | `#revisao` | Hunk |
 | [Testes](#testes) | `#testes` | Hook do Claude Code ou MCP |
 | [Terminal](#terminal) | `#terminal` | tmux e devtator |
 | [Navegador](#navegador) | `#navegador` | Google Chrome |
@@ -24,16 +25,20 @@ A configuração está em [instalacao.md](instalacao.md).
 
 - **Resumo:** quantas sessões estão trabalhando, aguardando você ou sem atividade recente.
 - **CLI recomendada:** a que tem mais limite sobrando por dia até renovar.
+- **Pull requests:** os seus que estão abertos no GitHub, com os testes que falharam em cima. Um aviso chega quando os testes de um deles
+  acabam. Precisa do `gh` logado; sem ele, o cartão não aparece.
 - **Consumo:** janela de 5 horas e da semana, com a hora em que cada uma renova.
+- **Para onde vai o limite do Claude:** o que mais gastou à toa nos últimos 30 dias, com o que fazer. Precisa do CodeBurn. O valor em dólar é
+  preço de API: serve para comparar, não é a sua fatura.
 
 | Agente | De onde vem o consumo |
 | --- | --- |
-| Codex | Registros da sessão |
+| Codex | `codex app-server`, a cada 5 minutos. Sem resposta, os registros da sessão |
 | Claude Code | Status line e transcripts |
 | Gemini | `/quota`, a cada 5 minutos |
 | Kiro | `kiro-cli acp`, a cada 5 minutos |
 
-Nenhuma dessas consultas chama modelo.
+Nenhuma dessas consultas chama modelo. No WSL, o Codex e o Gemini instalados só no Windows também são medidos.
 
 No Windows, é aqui que aparece **Ligar avisos**. Clicar num aviso leva à aba certa. Eles funcionam com a janela aberta ou minimizada.
 
@@ -41,8 +46,8 @@ No Windows, é aqui que aparece **Ligar avisos**. Clicar num aviso leva à aba c
 
 ![Um plano aberto para aprovar](img/aprovacoes.jpg)
 
-Aqui chegam duas coisas: **planos** do Claude Code e **documentos** `.md` que ele escreveu, como texto de PR e relatório. O número
-no menu mostra quantos estão esperando.
+Aqui chegam três coisas: **planos** do Claude Code, **documentos** `.md` que ele escreveu, como texto de PR e relatório, e **comandos
+perigosos** que o freio segurou. O número no menu mostra quantos estão esperando.
 
 **Plano**
 
@@ -68,6 +73,36 @@ Entram os `.md` gravados desde o seu último pedido que estão fora de um reposi
 repositório fica de fora: essa você revisa no `git diff`. Também não entram `README`, `AGENTS` e parecidos.
 
 Com vários documentos da mesma sessão, o agente recebe tudo depois que você decidir o último.
+
+**Comando no freio**
+
+O Claude para antes de rodar um destes, mesmo aberto sem pedir permissão:
+
+- **Git:** `reset --hard`, `clean -f`, `branch -D`, `stash drop` e `clear`, e `push` com força ou apagando branch.
+- **Pastas:** `rm -r` e `Remove-Item -Recurse` fora do projeto e das pastas temporárias, no projeto inteiro ou numa pasta que não dá para saber
+  qual é.
+- **Dados:** `DROP` e `TRUNCATE` num banco, e volumes do Docker.
+- **GitHub:** `gh repo delete`.
+
+| Botão | O que acontece |
+| --- | --- |
+| Bloquear | O comando não roda, e o comentário, se houver, vai para o Claude |
+| Liberar este comando | Roda, só desta vez |
+| Responder no terminal | O Claude pergunta no terminal |
+
+Sem página aberta, ou com o painel desligado, a pergunta aparece no terminal. Numa execução sem ninguém para responder (`claude -p`), ela vale
+como recusa. O freio é contra descuido: ele não lê o que há dentro de um script.
+
+## Revisão
+
+Leia o diff de um projeto, comente nas linhas e mande tudo de volta ao agente.
+
+1. Escolha o projeto e o que revisar: as mudanças sem commit, do último commit até agora ou a branch inteira.
+2. Comente no diff. Quem o mostra é o [Hunk](https://hunk.dev). Até a versão 0.26 ele abre numa janela ao lado; a partir da 0.27, dentro da aba.
+3. **Ver comentários** traz o que você escreveu, e **Mandar comentários ao agente** entrega à sessão escolhida, como mensagem sua. Só aparecem
+   sessões desse projeto abertas num terminal do painel. Para as outras, use **Copiar comentários**.
+
+**Encerrar revisão** apaga os comentários: eles moram no Hunk, e não em arquivo. No WSL, projetos do Windows também funcionam.
 
 ## Testes
 
@@ -97,6 +132,9 @@ Para o seu agente mandar passos, veja [o formato do passo](instalacao.md#o-forma
 
 Escolha a pasta e o agente e clique em **Abrir**. A sessão inteira aparece na página, com cores, menus, mouse e teclado.
 
+- **Em cópia separada (worktree):** cria uma cópia do repositório ao lado dele, como `loja-claude-1`, na branch `agente/claude/1`, a partir do
+  último commit. Dois agentes no mesmo projeto deixam de se atropelar. O Wallcode nunca apaga a cópia: quando acabar, use
+  `git worktree remove`.
 - **Abas:** os outros terminais ficam em cima do atual. Um clique troca, sem voltar para a lista.
 - **+**, ao lado das abas: abre outro terminal com a pasta, o agente e a permissão do que está aberto.
 - **Sair da página não encerra a sessão.** Ela também sobrevive ao reinício do Wallcode.
@@ -153,7 +191,10 @@ Dá para filtrar por projeto e por agente, ocultar cartões e abrir os detalhes 
 | aguardando você | Terminou a resposta ou fez uma pergunta |
 | sem atividade recente | A tarefa está aberta, mas nada acontece há mais de 5 minutos |
 
-No WSL, aparecem também as sessões do Claude abertas no próprio Windows, só para leitura. As dos outros agentes, não.
+Uma sessão do Codex ou do Gemini aberta pelo Claude também aparece como delegada, se começou na mesma pasta e no mesmo minuto.
+
+No WSL, aparecem também as sessões do Claude, do Codex e do Gemini abertas no próprio Windows, só para leitura. As do Kiro, não. O estado do Codex
+e do Gemini de lá vem do registro deles, então pode atrasar alguns segundos.
 
 ## Histórico
 
@@ -161,12 +202,16 @@ Tarefas terminadas nos últimos 7 dias, com duração e resumo. É a prova de qu
 
 **Retomar no painel** reabre conversas do Claude e do Codex no Terminal.
 
-No WSL, entram também as conversas do Claude do Windows. Para continuar uma delas, use `claude --resume` lá: ela não existe no WSL.
+No WSL, entram também as conversas do Windows. Para continuar uma do Claude, use `claude --resume` lá: ela não existe no WSL. O Codex compacta as
+conversas antigas, e o Gemini não guarda o resumo da resposta: dessas, aparece o que houver.
 
 ## Memória
 
 Mostra as últimas conversas, anotações e revisões gravadas pelo ai-memory. Sem ele instalado, a aba avisa e o resto do Wallcode
 funciona igual. No WSL, vale também o ai-memory instalado no Windows.
+
+- **Buscar:** acha páginas de qualquer projeto com todas as palavras. Clicar no título abre o texto inteiro.
+- **Recados pendentes:** o que um agente deixou para outro e ninguém pegou. A aba só mostra: quem pega é o agente.
 
 ## Personalização
 
@@ -179,6 +224,7 @@ funciona igual. No WSL, vale também o ai-memory instalado no Windows.
 - **Suavizar fundo:** controla quanto da imagem aparece.
 - **Transparência do painel:** controla os cartões. Muito alta, atrapalha a leitura.
 - **Textos:** fonte, cor por tema e tamanho, de 50% a 150%.
+- **Falar os avisos** (só no Windows): diz em voz alta quando um agente termina ou espera você. Vem desligado.
 
 A galeria é a mesma em qualquer janela, e a escolha é de cada navegador. O terminal e a página aberta no Navegador continuam opacos.
 

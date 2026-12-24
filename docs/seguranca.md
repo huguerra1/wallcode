@@ -13,6 +13,8 @@ O Wallcode mostra o que os seus agentes fazem e pode abrir um shell com o seu us
 - Processos da máquina e registros do Claude Code, Codex, Gemini e Kiro na sua pasta pessoal.
 - `git status` das pastas onde há agente.
 - Cotas, pelas próprias CLIs, com o login que elas já têm.
+- Os seus pull requests abertos, pelo `gh`, com o login dele. A consulta é fixa e não cria, fecha nem junta nada.
+- O diff do projeto que você mandar revisar, pelo Hunk.
 
 Os cartões e o histórico mostram **o texto dos seus pedidos**. Se você colou uma senha num pedido, ela aparece na tela. Lembre disso
 antes de compartilhar a tela.
@@ -26,6 +28,9 @@ antes de compartilhar a tela.
 | Logins do Navegador | `~/.cache/wallcode/navegador/` | Até você apagar |
 | Papéis de parede | `~/.local/share/wallcode/fundos/` | Até você apagar |
 | Chave do ícone do Windows | `~/.local/share/wallcode/chave` | Até você apagar |
+| Resumo de gastos do CodeBurn | `~/.cache/codeburn/` e `~/.cache/codeburn-windows/` | Até você apagar |
+
+Fora isso, a opção **Em cópia separada** cria uma pasta e uma branch no seu repositório, e só ela. Nenhuma é apagada pelo Wallcode.
 
 O `.gitignore` deixa `history.json` e `claude-usage.json` fora do git.
 
@@ -33,8 +38,9 @@ O `.gitignore` deixa `history.json` e `claude-usage.json` fora do git.
 
 - **Outro site no seu navegador:** recusado pelo cabeçalho `Origin`.
 - **Terminal, Navegador e papéis de parede:** só a página do Wallcode, aberta pelo mesmo usuário do Linux ou, no Windows, pelo ícone.
+- **Memória e revisão:** buscar, abrir página e revisar também pedem a página do Wallcode.
 - **Planos, documentos e passos:** aceitam programas da máquina, porque é assim que os hooks chegam. Um programa local pode aprovar um
-  plano.
+  plano. Liberar um comando do freio, não: isso só a página do Wallcode faz.
 - **Outro usuário da mesma máquina:** não abre os terminais, mas consegue ler o estado do painel, com o texto dos pedidos. Evite usar
   em máquina compartilhada.
 
@@ -51,8 +57,8 @@ O WSL entrega toda conexão do Windows como se fosse do root. O usuário do Linu
 
 - **Para cortar o acesso,** apague `~/.local/share/wallcode/chave` e rode `systemctl --user restart wallcode`. O próximo clique no ícone
   cria outra chave.
-- **O painel lê também o Claude do Windows:** as conversas e os registros de sessão em `%UserProfile%\.claude`, e o ai-memory, sem mudar
-  nada lá. O texto desses pedidos aparece na página e entra no `history.json`.
+- **O painel lê também os agentes do Windows:** as conversas do Claude, do Codex e do Gemini na sua pasta de usuário, e o ai-memory, sem
+  mudar nada lá. O banco do Gemini é copiado para uma pasta temporária antes de ser aberto. O texto desses pedidos aparece na página e entra no `history.json`.
 - **Ler o estado e aprovar planos** continua aberto a programas da máquina. No WSL, isso inclui os do Windows, de qualquer usuário.
 - **O navegador não separa cookies por porta.** Outro servidor aberto em `127.0.0.1` recebe a chave junto. Abra os seus projetos por
   `localhost`, que não recebe.
@@ -65,6 +71,18 @@ O WSL entrega toda conexão do Windows como se fosse do root. O usuário do Linu
 - **Sem pedir permissão** usa a opção de cada CLI que dispensa confirmações. O agente passa a agir sem perguntar.
 - **Aprovar e seguir**, em documentos, digita no terminal da sessão. Se o foco estiver num shell, o texto vai para o shell. Por isso,
   caracteres especiais do nome do arquivo são trocados.
+
+## Freio
+
+O freio segura o descuido de um agente, não um ataque. Ele lê o texto do comando antes de rodar, e um script no disco, um comando montado em partes
+ou outra ferramenta passam por ele. Falha dele não trava o Claude: se o hook não conseguir nem começar, o comando roda. Continue usando backup e
+proteção de branch.
+
+## Revisão
+
+- O Hunk roda na sua máquina, em `127.0.0.1:47658`, e só enquanto houver revisão aberta.
+- O endereço da página dele leva uma chave. O painel a entrega só à página do Wallcode, e ela não vai para o estado nem para arquivo.
+- **Mandar comentários ao agente** digita no terminal da sessão, e só se ela estiver nesse projeto e sem pergunta aberta.
 
 ## Navegador
 

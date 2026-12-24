@@ -1,3 +1,5 @@
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
@@ -184,6 +186,37 @@ class HookTest(unittest.TestCase):
         self.assertIsNone(hook.poll())
         self.decide(page, entry, 'reject')
         self.assertEqual(self.result(hook)['permissionDecision'], 'deny')
+
+
+class SettingsTest(unittest.TestCase):
+    """extras/freio: acrescenta o hook sem tirar nada do que já estava lá, e desfaz."""
+
+    def test_adds_and_removes_only_our_hook(self):
+        root = Path(__file__).parent
+        spec = importlib.util.spec_from_loader('freio_config', importlib.machinery.SourceFileLoader('freio_config', str(root / 'extras' / 'freio')))
+        config = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(config)
+        other = {'matcher': '', 'hooks': [{'type': 'command', 'command': 'ai-memory.exe'}]}
+        with tempfile.TemporaryDirectory() as folder:
+            for windows, newline in ((False, '\n'), (True, '\r\n')):
+                path = Path(folder) / f'{windows}' / 'settings.json'
+                path.parent.mkdir()
+                original = json.dumps({'theme': 'dark', 'nome': 'ção', 'hooks': {'PreToolUse': [other], 'Stop': [other]}}, ensure_ascii=False, indent=2).replace('\n', newline).encode()
+                path.write_bytes(original)
+                self.assertEqual([config.change(path, windows, False) for _ in range(2)], ['ligado', 'já estava assim'])
+                data = json.loads(path.read_bytes())
+                self.assertEqual((data['theme'], data['nome'], data['hooks']['Stop'], data['hooks']['PreToolUse'][0]), ('dark', 'ção', [other], other))
+                self.assertEqual(path.with_name('settings.json.antes-do-freio').read_bytes(), original)
+                self.assertEqual(b'\r\n' in path.read_bytes(), windows)
+                hooks = data['hooks']['PreToolUse'][1]['hooks']
+                self.assertEqual(all('if' in h and '--windows' in h['args'] for h in hooks), windows)
+                self.assertEqual(config.change(path, windows, True), 'desligado')
+                self.assertEqual(path.read_bytes().strip(), original.strip())
+            broken = Path(folder) / 'x.json'
+            broken.write_text('{quebrado')
+            with self.assertRaises(ValueError):
+                config.change(broken, False, False)
+            self.assertEqual(broken.read_text(), '{quebrado')
 
 
 if __name__ == '__main__':

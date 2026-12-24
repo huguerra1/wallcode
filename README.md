@@ -38,6 +38,8 @@ Funciona com **Claude Code**, **Codex**, **Gemini** (`agy`) e **Kiro**.
 | Ler um plano de 200 linhas no terminal | Plano formatado, com **Aprovar** e **Pedir ajuste** |
 | "Testa aí e me fala" | Um passo por vez, com OK, Pular e **Deu errado**, que aceita print |
 | Descobrir o limite do plano batendo nele | Barras de uso e a hora em que cada uma renova |
+| `git reset --hard` às 23h, por iniciativa do agente | O comando espera você liberar |
+| Abrir o GitHub só para ver se o teste passou | Os seus PRs na tela, com o que falhou em cima |
 | Alt+Tab como atividade física | Terminal, navegador e testes lado a lado |
 
 ## 🚀 Comece em 1 minuto
@@ -66,13 +68,14 @@ Isso liga o acompanhamento. Aprovações, testes guiados e terminal precisam de 
 | Aba | Em uma frase |
 | --- | --- |
 | **Visão geral** | Quem trabalha, quem espera e quanto sobrou do seu plano |
-| **Aprovações** | Planos e documentos esperando a sua assinatura, chefe |
+| **Aprovações** | Planos, documentos e comandos perigosos esperando a sua assinatura, chefe |
+| **Revisão** | O diff do projeto. Você comenta na linha, e o agente recebe |
 | **Testes** | O agente diz o que clicar. Você clica e julga |
 | **Terminal** | A sessão inteira na página, com abas para trocar entre elas |
 | **Navegador** | Um Chrome que você e o agente enxergam juntos |
 | **Sessões** | Todos os agentes abertos, com detalhes |
 | **Histórico** | O que terminou nos últimos 7 dias |
-| **Memória** | Últimas anotações do ai-memory, se você usar |
+| **Memória** | Busca e recados do ai-memory, se você usar |
 | **Personalização** | Papel de parede, fontes e o modo **Vidro** |
 
 O guia de cada uma, com botões e detalhes, está em [docs/abas.md](docs/abas.md).
@@ -128,7 +131,7 @@ Infelizmente não. Mas agora você vê na hora.
 ## 🧪 Testes
 
 ```bash
-.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl test_instalar
+.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl test_freio test_github test_revisao test_desperdicio test_instalar
 node test_client.cjs
 .venv/bin/python test_browser.py
 ```
@@ -138,6 +141,8 @@ O último abre um Chrome de verdade e precisa também de `tmux` e do devtator co
 ## 📜 Licença e créditos
 
 [MIT](LICENSE). Use, mude e quebre à vontade.
+
+A revisão usa o [Hunk](https://hunk.dev), e o cartão de desperdício, o [CodeBurn](https://codeburn.app), se você os instalar. Os dois são MIT.
 
 O terminal usa o [devtator](https://github.com/mateusgomst/devtator), de Mateus Gomes, com um
 [patch pequeno](extras/devtator-wallcode.patch), e o xterm.js, com a [licença dele](static/LICENSE-xterm.txt). Os dois são MIT.

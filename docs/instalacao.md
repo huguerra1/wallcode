@@ -35,6 +35,9 @@ Só o passo 1 é obrigatório. Os outros ligam uma parte cada, e dá para parar 
 | [5. Terminal](#5-terminal) | Aba Terminal | tmux, Docker e devtator |
 | [6. Navegador](#6-navegador) | Aba Navegador | Google Chrome |
 | [7. Windows](#7-windows) | Ícone e janela no Windows | WSL 2 com systemd, e Chrome ou Edge no Windows |
+| [8. Freio](#8-freio) | Comando perigoso espera você | Claude Code |
+| [9. Revisão e desperdício](#9-revisão-e-desperdício) | Aba Revisão, cartão de desperdício | Node 22.15+ |
+| [10. GitHub](#10-github) | Pull requests na Visão geral | `gh` logado |
 
 ## 1. Painel
 
@@ -224,6 +227,35 @@ Windows depois de alguns minutos quase sem usar CPU.
 - O WSL desliga com tudo o que estiver dentro dele, como um banco de dados. Para mantê-lo ligado, deixe um terminal aberto no Wallcode.
 - O Docker Desktop aberto também mantém o WSL ligado.
 - O `.wslconfig` só vale depois de `wsl --shutdown`, que encerra os terminais abertos.
+
+## 8. Freio
+
+```bash
+~/tools/wallcode/extras/freio
+```
+
+Acrescenta um hook `PreToolUse` ao `settings.json` do Claude Code e, no WSL, também ao do Windows. Os hooks que já existem ficam como estão, e a
+versão anterior fica guardada em `settings.json.antes-do-freio`. Para desligar, `extras/freio --tirar`. A lista do que ele segura está em
+[abas.md](abas.md#aprovações).
+
+No Windows, cada comando `git`, `rm`, `docker` e parecidos espera cerca de 0,1 segundo a mais, que é o tempo de chamar o WSL.
+
+## 9. Revisão e desperdício
+
+O [Hunk](https://hunk.dev) e o [CodeBurn](https://codeburn.app) são opcionais e ficam numa pasta só deles. As versões são fixas:
+
+```bash
+mkdir -p ~/.local/share/wallcode/programas && cd ~/.local/share/wallcode/programas
+npm init -y && npm install --save-exact --ignore-scripts hunkdiff@0.26.0 codeburn@0.9.29
+chmod +x node_modules/hunkdiff-linux-x64/bin/hunk
+```
+
+São cerca de 370 MB. Para tirar, apague a pasta: a aba avisa que falta o Hunk, e o cartão some.
+
+## 10. GitHub
+
+Instale o [`gh`](https://cli.github.com) e rode `gh auth login`. No WSL, serve também o instalado no Windows. O painel só lê: uma consulta por
+minuto, sempre a mesma.
 
 ## Atalho na área de trabalho
 

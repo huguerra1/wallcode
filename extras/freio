@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Liga (ou, com --tirar, desliga) o freio nas configurações do Claude Code: as do Linux e, no WSL, também as do Windows.
+
+Só acrescenta o hook do Wallcode: o que já existe fica como está. Antes de mexer, guarda uma cópia em settings.json.antes-do-freio.
+"""
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import wsl  # noqa: E402
+
+PYTHON, HOOK = ROOT / '.venv/bin/python', ROOT / 'freio_hook.py'
+DAY = 86400
+# No Windows cada consulta abre o wsl.exe (0,1 s): só vale para comando que o freio conhece.
+WATCHED = {'Bash': ('git', 'rm', 'docker', 'docker-compose', 'gh', 'psql', 'mysql', 'sqlite3', 'dropdb', 'bash', 'sh', 'powershell', 'powershell.exe', 'cmd', 'wsl', 'wsl.exe'),
+           'PowerShell': ('git', 'Remove-Item', 'rm', 'ri', 'rmdir', 'rd', 'del', 'docker', 'gh', 'psql', 'mysql', 'sqlite3', 'cmd', 'wsl')}
+
+
+def group(windows: bool) -> dict:
+    if not windows:
+        return {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': f'{PYTHON} -I {HOOK}', 'timeout': DAY}]}
+    return {'matcher': 'Bash|PowerShell', 'hooks': [
+        {'type': 'command', 'if': f'{tool}({name} *)', 'command': 'C:\\Windows\\System32\\wsl.exe',
+         'args': ['-e', str(PYTHON), '-I', str(HOOK), '--windows'], 'timeout': DAY} for tool, names in WATCHED.items() for name in names]}
+
+
+def ours(entry) -> bool:
+    return 'freio_hook.py' in json.dumps(entry)
+
+
+def change(path: Path, windows: bool, remove: bool) -> str:
+    raw = path.read_bytes().decode('utf-8-sig') if path.exists() else '{}'
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.setdefault('hooks', {}), dict):
+        raise ValueError('formato desconhecido')
+    before = data['hooks'].get('PreToolUse', [])
+    after = [entry for entry in before if not ours(entry)] + ([] if remove else [group(windows)])
+    if after == before or remove and not any(map(ours, before)):
+        return 'já estava assim'
+    if after:
+        data['hooks']['PreToolUse'] = after
+    else:
+        data['hooks'].pop('PreToolUse', None)
+    backup = path.with_name(path.name + '.antes-do-freio')
+    if path.exists() and not backup.exists():
+        backup.write_bytes(path.read_bytes())
+    text = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.replace('\n', '\r\n' if '\r\n' in raw else '\n').encode())
+    return 'desligado' if remove else 'ligado'
+
+
+def main() -> int:
+    remove, failed = '--tirar' in sys.argv[1:], 0
+    places = [('Claude do Linux' if not wsl.ON else 'Claude do WSL', Path.home() / '.claude' / 'settings.json', False)]
+    if (home := wsl.home()) and (home / '.claude').is_dir():
+        places.append(('Claude do Windows', home / '.claude' / 'settings.json', True))
+    for name, path, windows in places:
+        try:
+            print(f'{name}: {change(path, windows, remove)} ({path})')
+        except (OSError, ValueError) as error:
+            failed = 1
+            print(f'{name}: não mexi em {path}: {error}', file=sys.stderr)
+    return failed
+
+
+if __name__ == '__main__':
+    sys.exit(main())

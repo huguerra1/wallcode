@@ -12,6 +12,10 @@ Python com biblioteca padrão e `websockets`, mais uma página em HTML, CSS e Ja
 | Qualquer coisa que aparece na tela | `index.html` |
 | Abrir, listar ou encerrar terminal | `terminal.py` |
 | O navegador e o que o agente pode fazer nele | `navegador.py` |
+| Pull requests | `github.py` |
+| Aba Revisão | `revisao.py` |
+| Cartão de desperdício | `desperdicio.py` |
+| O que o freio segura | `freio.py` |
 | Planos e testes do Claude Code | `plan_hook.py` |
 | Documentos `.md` para aprovar | `doc_hook.py` |
 | Testes do Codex e do Gemini | `painel_mcp.py` |
@@ -54,13 +58,30 @@ Salva, lista, entrega e apaga papéis de parede. Confere o tipo pelos bytes do a
 
 ### `wsl.py`
 Sabe se o painel está dentro do WSL e guarda a chave que libera o Chrome do Windows. Também lista as fontes do Windows e acha a pasta do
-seu usuário e os processos do Claude de lá, para o painel mostrar as sessões, o histórico e a memória. No Linux, fica quieto. O porquê da chave está em [seguranca.md](seguranca.md#no-windows).
+seu usuário e os processos do Claude, do Codex e do Gemini de lá, para o painel mostrar as sessões, o histórico e a memória. No Linux, fica quieto. O porquê da chave está em [seguranca.md](seguranca.md#no-windows).
+
+### `github.py`
+Uma consulta por minuto pelo `gh`, com o texto fixo no código. `news()` diz quais testes acabaram desde a última olhada, para o aviso.
+
+### `revisao.py`
+Abre um Hunk por projeto, lê os comentários e monta a mensagem do agente. A pasta já chega conferida por `review_folder()`, do `painel.py`.
+
+### `desperdicio.py`
+Roda o CodeBurn a cada 6 horas numa thread à parte e traduz os avisos dele. Aviso novo aparece com o título em inglês até entrar em `TIPS`.
+
+### `freio.py`
+Regras puras: `check()` recebe um comando e devolve o motivo para perguntar, ou nada. Regra nova entra em `git()`, `docker()` ou `look()`, com um
+caso que segura e um que passa em `test_freio.py`.
 
 ## Ligação com os agentes
 
 ### `plan_hook.py`
 Hook `PermissionRequest` do Claude Code. Manda ao painel o plano (`ExitPlanMode`) e o passo de teste (`AskUserQuestion`) e devolve a
 sua resposta. Qualquer falha deixa a pergunta no terminal.
+
+### `freio_hook.py`
+Hook `PreToolUse` do Claude Code. Se `freio.py` der um motivo, espera a sua resposta na aba Aprovações. Com `--windows`, atende o Claude do
+Windows.
 
 ### `doc_hook.py`
 Hook `Stop` do Claude Code. Encontra os `.md` que a sessão gerou e espera em segundo plano. No **Pedir ajuste**, acorda o Claude com
@@ -98,6 +119,7 @@ O xterm.js, que desenha o terminal, com versão fixa e a licença dele.
 | `instalar` | Configura Linux ou WSL: ambiente Python, serviço e ícone |
 | `windows/instalar` | Cria o ícone do Windows, na Área de Trabalho e no menu Iniciar |
 | `windows/abrir` | O que o ícone executa: abre o Chrome do Windows e segura o WSL ligado enquanto houver página ou terminal |
+| `extras/freio` | Liga e desliga o freio nas configurações do Claude Code |
 | `extras/devtator-wallcode.patch` | O que o devtator precisa para abrir direto numa pasta |
 | `AGENTS.md` | Regras de código para pessoas e agentes |
 
@@ -111,6 +133,8 @@ O xterm.js, que desenha o terminal, com versão fixa e a licença dele.
 | `test_terminal.py`, `test_navegador.py`, `test_fundos.py` | Terminal, navegador e papéis de parede |
 | `test_instalar.py` | O `instalar` nos dois sistemas, sem tocar no serviço nem no ícone de verdade |
 | `test_wsl.py` | O acesso pelo Windows, os avisos, o print colado e o ícone |
+| `test_freio.py` | O que o freio segura e o que deixa passar, o caminho até a página e o `extras/freio` |
+| `test_github.py`, `test_revisao.py`, `test_desperdicio.py` | Pull requests, revisão e desperdício, com programas falsos |
 | `test_client.cjs` | O JavaScript da página, sem navegador |
 | `test_browser.py` | A interface no Chrome, com dados falsos |
 
@@ -123,6 +147,6 @@ Os testes usam pastas temporárias, nunca os seus registros reais.
 | `PAINEL_AGENTE` | Nome do agente no MCP: `Codex` ou `Gemini` |
 | `PAINEL_ESPERA` | Segundos que `painel_passo` espera. Padrão: 3000 |
 | `PAINEL_MEMORIA_PREFIXO` | Regex do prefixo a esconder no nome dos projetos da aba Memória |
-| `PAINEL_PLANO_URL`, `PAINEL_PASSO_URL`, `PAINEL_DOCUMENTO_URL`, `PAINEL_NAVEGADOR_URL` | Endereços do painel, para testes |
+| `PAINEL_PLANO_URL`, `PAINEL_PASSO_URL`, `PAINEL_COMANDO_URL`, `PAINEL_DOCUMENTO_URL`, `PAINEL_NAVEGADOR_URL` | Endereços do painel, para testes |
 | `PAINEL_TERMINAL` | Preenchida pelo próprio Wallcode |
 | `PAINEL_ENDERECO`, `PAINEL_CHROME`, `PAINEL_PAUSA` | Endereço, navegador e intervalo do `windows/abrir`, para testes |

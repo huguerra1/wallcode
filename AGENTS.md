@@ -12,7 +12,7 @@ Kiro rodando na máquina, com status, delegações, limites dos planos e histór
 
 - `.venv/bin/python painel.py` — sobe o painel
 - `.venv/bin/python painel.py --once` — estado em JSON
-- `.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl test_instalar` — testes (sem `-I`)
+- `.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl test_freio test_github test_revisao test_desperdicio test_instalar` — testes (sem `-I`)
 - `node test_client.cjs` — testes da página
 - `systemctl --user restart wallcode` — recarrega o serviço depois de mudar o código
 
@@ -39,6 +39,14 @@ Antes de dar uma tarefa como pronta: os testes Python e o `test_client.cjs` prec
 - `instalar` — configura a máquina: ambiente Python, serviço com a pasta de verdade e ícone. É o mesmo comando no Linux e no Windows,
   e faz a mesma pergunta que `wsl.ON`. O código é um só para os dois: o que muda de um para o outro fica atrás de `wsl.ON`, nunca em
   arquivo trocado ou branch separada.
+- `github.py` — os seus PRs abertos, por uma consulta fixa do `gh` a cada minuto. Nunca ponha `mutation` nela.
+- `revisao.py` — aba Revisão: um `hunk diff --web` por projeto, em porta própria. O endereço dele leva uma chave: só vai para quem passa por
+  `trusted()`, e nunca para o estado. O texto que volta ao agente passa por `session_terminal`, que recusa sessão com pergunta aberta.
+- `desperdicio.py` — CodeBurn a cada 6 h, numa thread à parte. Nunca com `--apply`.
+- `freio.py` e `freio_hook.py` — hook `PreToolUse`: comando perigoso espera em Aprovações (`/comando`), e só página com `trusted()` libera.
+  O `freio.py` são regras puras, sem rede: regra nova ganha um caso que segura e um que passa. Sem resposta, o hook devolve `ask`.
+- Codex e Gemini do Windows (`windows_codex`, `windows_gemini`): sem `pid`, porque do WSL não se sabe qual processo é de qual sessão. O estado vem do
+  registro deles. O banco do Gemini é lido de uma cópia.
 - Aviso novo passa por `announce()`: `notify-send` no Linux, `Notification` da página no Windows.
 - Divisões: cada uma é o próprio `index.html` num iframe (`/?divisao=1#testes`). A página de cima guarda o arranjo (`layout`) e fala
   com as outras por `window.painel`. Não mova um iframe de lugar no DOM: isso o recarrega.
@@ -57,14 +65,17 @@ Antes de dar uma tarefa como pronta: os testes Python e o `test_client.cjs` prec
 ## Regras
 
 1. **Só leitura.** O painel nunca altera sessão, log ou configuração dos agentes. Consulta de cota
-   não pode chamar modelo nem gastar crédito. As exceções são a aprovação de plano e a resposta de
-   passo de teste guiado (`plan_hook.py` e `painel_mcp.py`), que só agem quando você clica na página.
+   não pode chamar modelo nem gastar crédito. As exceções são a aprovação de plano, a resposta de
+   passo de teste guiado e o comando no freio (`plan_hook.py`, `painel_mcp.py` e `freio_hook.py`), que só agem quando você clica na página, e os
+   comentários da aba Revisão, que o seu clique escreve no terminal da sessão. O `gh` e o ai-memory são só consultados: nada de criar, fechar,
+   juntar ou pegar recado (`message pop`).
    Fora os dados dele (histórico e cotas), o painel só grava os prints que você manda no "Deu errado" ou cola no terminal pelo
    Windows, em `~/.cache/wallcode/prints/`, e apaga os de mais de 24 h,
    os papéis de parede que você envia, em `~/.local/share/wallcode/fundos/`, e a chave do ícone do Windows, em
    `~/.local/share/wallcode/chave`. O documento aprovado com "Aprovar e seguir" escreve no
    terminal da sessão. A aba Terminal também é exceção: abre, digita, cola e
    encerra sessão, sempre por clique ou tecla sua. O comando sai da lista `AGENTS`, nunca da página.
+   Com "Em cópia separada", ela cria um worktree e uma branch, e nunca os apaga.
    O Navegador é a única parte em que o agente age sem clique seu, e só em site desta máquina ou liberado por você: toda ação dele
    passa por `Tab.guard()`.
 2. **O serviço do systemd não tem `~/.local/bin` nem o nvm no PATH.** Binário de agente entra por
@@ -72,7 +83,8 @@ Antes de dar uma tarefa como pronta: os testes Python e o `test_client.cjs` prec
 3. **Falha não derruba o painel.** CLI fora do ar ou log quebrado vira "sem medição"; cota guarda a
    última leitura boa.
 4. **Sem dependência nova.** Só biblioteca padrão e `websockets`. A aba Terminal usa também tmux, o fork do devtator
-   (`~/tools/devtator`) e o xterm.js copiado em `static/`, com versão fixa. O Navegador usa o Google Chrome instalado.
+   (`~/tools/devtator`) e o xterm.js copiado em `static/`, com versão fixa. O Navegador usa o Google Chrome instalado. O `gh`, o Hunk e o
+   CodeBurn são opcionais, com versão fixa em `~/.local/share/wallcode/programas`: sem eles, a parte deles some ou avisa, e o resto funciona.
 5. Toda regra nova de coleta ganha teste em `test_painel.py` ou `test_dashboard.py`, com arquivos
    falsos em pasta temporária, nunca os logs reais.
 6. Código e comentários em português, nomes de variáveis/funções em inglês.
