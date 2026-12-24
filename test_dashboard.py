@@ -106,15 +106,22 @@ class DashboardTest(unittest.TestCase):
             result = tracker.update({'agents': []}, 1010)
             self.assertEqual(result['history'][0]['activity'], 'interrupted')
 
+    def test_interrupted_session_that_stays_listed_enters_history_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tracker, now = History(Path(folder) / 'history.json'), 10_000.0
+            for tick in range(12):  # `idle` é inteiro, e o fim calculado anda de fração a cada coleta
+                at = now + tick * 5.37
+                agent = decorate({'key': 'codex:a', 'session_key': 'codex:a', 'kind': 'Codex', 'status': 'interrompido', 'prompt': 'Faça', 'dir': '/x', 'pid': None,
+                                  'idle': int(at - 9000.4), 'age': 5, 'final': '', 'task': {'started_at': 8000, 'finished_at': None, 'active': False}}, at)
+                state = tracker.update({'agents': [agent]}, at)
+            self.assertEqual(len(state['history']), 1)
+
     def test_history_expires_after_seven_days(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'history.json'
             path.write_text(json.dumps([{'key': 'old', 'recorded_at': 1}]))
             self.assertEqual(History(path).update({'agents': []}, 8*86400)['history'], [])
 
-
-if __name__ == '__main__':
-    unittest.main()
 
 class TaskLogTest(unittest.TestCase):
     def test_codex_turns_have_separate_durations_and_history(self):
@@ -149,3 +156,7 @@ class TaskLogTest(unittest.TestCase):
             info = painel.claude_session(path)
             self.assertEqual(info['prompt'], 'Validar catálogo')
             self.assertEqual(info['completed'][0]['finished_at']-info['completed'][0]['started_at'], 60)
+
+
+if __name__ == '__main__':
+    unittest.main()

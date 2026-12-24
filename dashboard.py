@@ -150,7 +150,10 @@ class History:
             if agent.get('task_finished_at'):
                 self.add(agent, agent['task_finished_at'])
             elif agent['status'] in ('terminou', 'interrompido'):
-                self.add(agent, now - agent.get('idle', 0), agent['status'] == 'interrompido')
+                end = now - agent.get('idle', 0)  # muda de fração a cada coleta: a mesma tarefa não pode entrar de novo
+                if not any(r.get('session_key') == agent.get('session_key', agent['key']) and r.get('task_started_at') == agent.get('task_started_at')
+                           and abs(r['recorded_at'] - end) < 5 for r in self.records.values()):
+                    self.add(agent, end, agent['status'] == 'interrompido')
         current = {a['key']: a for a in agents if a.get('pid')}
         pids = {a['pid'] for a in current.values()}
         for key, previous in self.previous.items():
