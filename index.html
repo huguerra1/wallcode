@@ -248,6 +248,8 @@ th { font-weight:500; color:var(--muted); }
 .memory { list-style:none; margin:0; padding:0; display:grid; gap:8px; font-size:var(--fs-md); overflow-wrap:anywhere; }
 .chip { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:0 8px; font-size:var(--fs-xs); font-weight:600; margin-right:6px; }
 .chip.pull.full { color:var(--red); } .chip.pull.warn { color:var(--amber); } .chip.pull.ok { color:var(--green); } #pulls:empty { display:none; } #pulls a { color:var(--ink); }
+#review-page { display:block; width:100%; height:calc(100dvh - 260px); min-height:420px; margin-top:12px; border:1px solid var(--line); border-radius:8px; background:var(--card-solid); }
+#review-bar, #review-list:not(:empty) { margin-top:12px; } #review-bar textarea { width:100%; min-height:96px; padding:8px 10px; font:var(--fs-sm)/1.5 ui-monospace,monospace; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
 .chip-session { color:var(--blue); } .chip-profile { color:var(--green); } .chip-note { color:var(--violet); } .chip-review { color:var(--amber); }
 .memory .note { display:block; margin-top:2px; }
 #memory-form input { flex:1; min-width:180px; padding:7px 10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; }
@@ -321,7 +323,7 @@ button.link { display:inline; padding:0; font:inherit; text-align:left; color:va
 </head>
 <body>
 <div id="wallpaper" hidden></div>
-<header class="topbar"><h1>Wallcode</h1><nav class="tabs" aria-label="Navegação do painel"><a href="#visao-geral"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Visão geral</a><a href="#planos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5H5v15h14V5h-2M8 12l2.5 2.5L16 9"/></svg>Aprovações<span class="nav-count" data-plans-count hidden></span></a><a href="#testes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 14h8"/></svg>Testes<span class="nav-count" data-steps-count hidden></span></a><a href="#terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>Terminal</a><a href="#navegador"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Navegador</a><a href="#sessoes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4m-5-11 3 3 6-6"/></svg>Sessões</a><a href="#historico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7m2-4v5l3 2"/></svg>Histórico</a><a href="#memoria"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4"/></svg>Memória</a><a href="#personalizacao"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 17l5-5 4 4 4-5 5 6"/></svg>Personalização</a></nav><span class="updated" id="updated" aria-live="polite">carregando…</span><details class="split-menu" id="split-menu"><summary aria-label="Dividir"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg><span>Dividir</span></summary><div>
+<header class="topbar"><h1>Wallcode</h1><nav class="tabs" aria-label="Navegação do painel"><a href="#visao-geral"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Visão geral</a><a href="#planos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5H5v15h14V5h-2M8 12l2.5 2.5L16 9"/></svg>Aprovações<span class="nav-count" data-plans-count hidden></span></a><a href="#revisao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5z"/><path d="M9 12h6M12 9v6M9 18h6"/></svg>Revisão</a><a href="#testes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 14h8"/></svg>Testes<span class="nav-count" data-steps-count hidden></span></a><a href="#terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>Terminal</a><a href="#navegador"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Navegador</a><a href="#sessoes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4m-5-11 3 3 6-6"/></svg>Sessões</a><a href="#historico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7m2-4v5l3 2"/></svg>Histórico</a><a href="#memoria"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4"/></svg>Memória</a><a href="#personalizacao"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3 17l5-5 4 4 4-5 5 6"/></svg>Personalização</a></nav><span class="updated" id="updated" aria-live="polite">carregando…</span><details class="split-menu" id="split-menu"><summary aria-label="Dividir"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4v16"/></svg><span>Dividir</span></summary><div>
     <button type="button" data-layout="testes navegador">Testes + Navegador</button><button type="button" data-layout="terminal navegador">Terminal + Navegador</button><button type="button" data-layout="terminal planos">Terminal + Aprovações</button><button type="button" data-layout="">Uma página só</button>
     <p class="note">Ou arraste uma aba para a borda onde ela deve abrir.</p></div></details></header>
 <div class="shell">
@@ -352,12 +354,28 @@ button.link { display:inline; padding:0; font:inherit; text-align:left; color:va
                 <datalist id="terminal-dirs"></datalist>
                 <label>Agente<select id="terminal-agent"><option value="claude">Claude</option><option value="codex">Codex</option><option value="gemini">Gemini</option><option value="kiro">Kiro</option><option value="shell">Só o shell</option></select></label>
                 <label class="check"><input type="checkbox" id="terminal-free"> Sem pedir permissão</label>
+                <label class="check" title="Cria uma cópia do repositório ao lado dele, numa branch própria, a partir do último commit. Dois agentes no mesmo projeto não se atropelam."><input type="checkbox" id="terminal-copy"> Em cópia separada (worktree)</label>
                 <button id="terminal-submit" class="primary">Abrir</button>
             </form>
             <p id="terminal-error" class="error" role="alert"></p>
             <div id="terminal-list"></div>
         </div>
         <div id="terminal-view" hidden><div id="terminal-bar" class="terminal-bar"></div><div id="terminal-screen"></div></div>
+    </section>
+    <section data-tab="revisao" aria-label="Revisão de código">
+        <form id="review-form" class="card terminal-form">
+            <h2>Revisar um projeto</h2>
+            <label class="folder">Pasta<input id="review-dir" list="review-dirs" placeholder="Digite parte do nome do projeto" autocomplete="off" spellcheck="false" required></label>
+            <datalist id="review-dirs"></datalist>
+            <label>O que revisar<select id="review-mode"><option value="work">Mudanças sem commit</option><option value="commit">Do último commit até agora</option><option value="branch">A branch inteira</option></select></label>
+            <button id="review-submit" class="primary">Abrir revisão</button>
+        </form>
+        <p id="review-error" class="error" role="alert"></p>
+        <div id="review-list"></div>
+        <div id="review" hidden>
+            <div id="review-bar" class="card"></div>
+            <iframe id="review-page" title="Diff do projeto no Hunk" allow="clipboard-write" hidden></iframe>
+        </div>
     </section>
     <section id="web" data-tab="navegador" aria-label="Navegador">
         <div class="web-bar">
@@ -551,6 +569,64 @@ function pullsHtml(pulls) {  // sem gh, ou sem PR aberto, o cartão não aparece
         return `<li><span class="chip pull ${tone}">${text}</span><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.number} ${esc(p.title)}</a><span class="note">${notes.filter(Boolean).map(esc).join(' · ')}</span></li>`;
     }).join('') + '</ul>';
 }
+// Revisão: o Hunk mostra o diff e guarda os comentários; o painel só os lê e manda para a sessão.
+const REVIEW_MODE = {work:'mudanças sem commit', commit:'do último commit até agora', branch:'a branch inteira'};
+let review = null;  // a revisão desta página: {dir, mode, url, embed, notes, text, note}
+const reviewDirs = () => [...new Set([...(latest?.projects || []), ...[...(latest?.agents || []), ...(latest?.history || [])].map(a => a.dir).filter(Boolean)])].sort();
+// Sessões que podem receber os comentários: as que estão num terminal do painel, dentro deste projeto.
+const reviewAgents = () => (latest?.agents || []).filter(a => a.terminal && !a.parent && !a.windows && a.session_key && (a.dir === review.dir || String(a.dir).startsWith(review.dir + '/')));
+function askReview(request) {
+    if (socket?.readyState !== 1) { document.getElementById('review-error').textContent = 'Sem conexão com o painel. Tente de novo em alguns segundos.'; return; }
+    document.getElementById('review-error').textContent = '';
+    socket.send(JSON.stringify(request));
+}
+function reviewBarHtml() {
+    const agents = reviewAgents(), notes = review.notes;
+    const list = !notes ? '' : !notes.length ? '<p class="note">Nenhum comentário ainda. No diff, passe o mouse numa linha e clique para comentar.</p>'
+        : `<ul class="memory">${notes.map(n => `<li><strong>${esc(n.file)}${n.line ? `:${n.line}` : ''}</strong>${n.old ? ' <span class="note">linha removida</span>' : ''} ${esc(n.text)}</li>`).join('')}</ul>`;
+    const to = agents.length ? `<label class="note">Para <select id="review-to">${agents.map(a => `<option value="${esc(a.session_key)}">${esc(a.kind)} · ${esc(a.title || a.project)}</option>`).join('')}</select></label><button type="button" class="primary" data-review="send">Mandar comentários ao agente</button>`
+        : '<span class="note">Nenhuma sessão deste projeto está num terminal do painel: copie e cole nela.</span>';
+    return `<h2>${esc(review.dir.split('/').pop())} <span class="note">${esc(REVIEW_MODE[review.mode] || '')}</span></h2>${review.embed ? '' : '<p>O diff abre numa janela ao lado. Comente nas linhas lá e volte aqui para mandar ao agente.</p>'}<div class="plan-buttons">${review.embed ? '' : `<a class="open-terminal" href="${esc(review.url)}" target="wallcode-revisao" rel="noopener">Abrir o diff</a>`}<button type="button" data-review="comments">${notes ? 'Atualizar comentários' : 'Ver comentários'}</button>${notes?.length ? `${to}<button type="button" data-review="copy">Copiar comentários</button>` : ''}<button type="button" class="later" data-review="close">Encerrar revisão</button></div>${list}${review.note ? `<p role="status">${esc(review.note)}</p>` : ''}`;
+}
+function renderReview() {
+    document.getElementById('review').hidden = !review;
+    const others = (latest?.reviews || []).filter(o => o.dir !== review?.dir);
+    setHtml('review-list', others.length ? `<p class="section">Revisões abertas</p><div class="plan-buttons">${others.map(o => `<button type="button" data-review-open="${esc(o.dir)}" data-mode="${esc(o.mode)}">${esc(o.dir.split('/').pop())} · ${esc(REVIEW_MODE[o.mode] || '')}</button>`).join('')}</div>` : '');
+    setHtml('review-dirs', reviewDirs().map(dir => `<option value="${esc(dir)}"></option>`).join(''));
+    const frame = document.getElementById('review-page');
+    frame.hidden = !review?.embed;
+    if ((frame.shown || '') !== (review?.embed ? review.url : '')) { frame.shown = review?.embed ? review.url : ''; frame.src = frame.shown || 'about:blank'; }
+    if (!review) return;
+    const chosen = document.getElementById('review-to')?.value;
+    if (setHtml('review-bar', reviewBarHtml()) && chosen) { const select = document.getElementById('review-to'); if (select && [...select.options].some(o => o.value === chosen)) select.value = chosen; }
+}
+function reviewResult(result) {
+    document.getElementById('review-submit').disabled = false;
+    if (result.type === 'review_open' && !result.error) review = {dir:result.dir, mode:result.mode, url:result.url, embed:result.embed};
+    else if (result.error) {
+        if (review && /não está mais aberta/.test(result.error)) review = null;
+        document.getElementById('review-error').textContent = result.error;
+    } else if (result.dir !== review?.dir) return;  // resposta de uma revisão que você já trocou
+    else if (result.type === 'review_comments') Object.assign(review, {notes:result.comments, text:result.text, note:''});
+    else if (result.type === 'review_send') review.note = `Comentários enviados ao ${result.sent}.`;
+    else if (result.type === 'review_close') review = null;
+    renderReview();
+}
+document.getElementById('review-form').addEventListener('submit', e => {
+    e.preventDefault();
+    document.getElementById('review-submit').disabled = true;
+    askReview({type:'review_open', dir:document.getElementById('review-dir').value.trim(), mode:document.getElementById('review-mode').value});
+    if (socket?.readyState !== 1) document.getElementById('review-submit').disabled = false;
+});
+document.addEventListener('click', e => {
+    const again = e.target.closest?.('[data-review-open]');
+    if (again) { askReview({type:'review_open', dir:again.dataset.reviewOpen, mode:again.dataset.mode}); return; }
+    const action = e.target.closest?.('[data-review]')?.dataset.review;
+    if (!action || !review) return;
+    if (action === 'copy') { navigator.clipboard.writeText(review.text).then(() => { review.note = 'Copiado. Cole na sessão do agente.'; renderReview(); }, () => { review.note = 'O navegador não deixou copiar.'; renderReview(); }); return; }
+    if (action === 'close' && !confirm('Encerrar a revisão? Os comentários que estão no Hunk somem.')) return;
+    askReview({type:`review_${action}`, dir:review.dir, ...(action === 'send' && {session_key:document.getElementById('review-to')?.value})});
+});
 let parents = {};  // session_key -> título, para a marca "delegado por"
 // Markdown do plano e dos documentos: títulos, listas, tabelas, citação, blocos de código, `código`, **negrito** e link http. Todo texto passa por esc().
 function markdown(text) {
@@ -980,6 +1056,7 @@ function render(state) {
     document.getElementById('consumption').innerHTML = '<h2>Consumo</h2><p class="note">Valores da última medição de cada modelo.</p>' + usageHtml(state.usage);
     setHtml('memory-recent', memoryHtml(state.usage));
     setHtml('pulls', pullsHtml(state.pulls));
+    renderReview();
     renderTerminals();
     if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
     document.getElementById('updated').className = state.error ? 'updated error' : 'updated fine';
@@ -1034,6 +1111,7 @@ let pageVersion = null;  // versão do index.html que esta página carregou
 function receive(state) {
     if (state.terminal_result) { terminalResult(state.terminal_result); return; }
     if (state.memory_result) { memoryResult(state.memory_result); return; }
+    if (state.review_result) { reviewResult(state.review_result); return; }
     // O painel foi atualizado: recarrega sozinho (no VS Code o F5 não recarrega), sem perder o que você está escrevendo.
     pageVersion ??= state.page;
     if (state.page !== pageVersion && !inPane && !busy()) { location.reload(); return; }
@@ -1220,7 +1298,9 @@ document.getElementById('terminal-form').addEventListener('submit', e => {
     e.preventDefault();
     const choice = {dir:document.getElementById('terminal-dir').value.trim(), agent:document.getElementById('terminal-agent').value, free:document.getElementById('terminal-free').checked};
     save('terminal', choice);
-    openTerminal(choice);
+    const copy = document.getElementById('terminal-copy');
+    openTerminal({...choice, ...(copy.checked && {copy:true})});
+    copy.checked = false;  // cada cópia é um pedido: marcado de novo por engano, criaria outra
 });
 // Navegador: um Chrome sem janela no servidor. Aqui chega a imagem, e daqui saem clique, tecla e endereço.
 let web = null;  // navegador na tela: {name, socket, state, size, timer, observer}
@@ -1523,7 +1603,7 @@ const ICONS = {
     close:['Fechar divisão', '<path d="M6 6l12 12M18 6L6 18"/>']};
 function paneTitle(hash) {
     const [module, name] = hash.slice(1).split('/');
-    const label = {'visao-geral':'Visão geral', planos:'Aprovações', testes:'Testes', terminal:'Terminal', navegador:'Navegador', sessoes:'Sessões', historico:'Histórico', memoria:'Memória', personalizacao:'Personalização'}[module] || 'Visão geral';
+    const label = {'visao-geral':'Visão geral', planos:'Aprovações', revisao:'Revisão', testes:'Testes', terminal:'Terminal', navegador:'Navegador', sessoes:'Sessões', historico:'Histórico', memoria:'Memória', personalizacao:'Personalização'}[module] || 'Visão geral';
     return label + (name && module !== 'planos' ? ' · ' + (name === 'geral' ? 'Geral' : terminalLabel(decodeURIComponent(name))) : '');
 }
 function makePane(leaf) {
@@ -2004,7 +2084,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { if (e.target.id === 'wall-file' && e.target.files[0]) { sendWallpaper(e.target.files[0]); e.target.value = ''; } });
 document.addEventListener('input', e => { const key = {'wall-soft':'soft', 'wall-clear':'clear'}[e.target.id]; if (key) setWall({[key]:Number(e.target.value)}); });
-const TABS = ['visao-geral', 'terminal', 'navegador', 'sessoes', 'planos', 'testes', 'historico', 'memoria', 'personalizacao'];
+const TABS = ['visao-geral', 'terminal', 'navegador', 'sessoes', 'planos', 'revisao', 'testes', 'historico', 'memoria', 'personalizacao'];
 const leaveModules = () => { leaveTerminal(); leaveWeb(); document.body?.classList.remove('in-terminal', 'in-web'); };  // sem as classes, a tela cheia não fica por cima das divisões
 function showTab() {
     if (layout) {  // com a tela dividida, um endereço digitado ou vindo de um aviso vai para a divisão certa

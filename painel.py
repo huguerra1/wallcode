@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fundos
 import github
 import navegador
+import revisao
 import terminal
 import wsl
 from dashboard import History, clean_text, decorate, first_request, folder_name, short, text_of, timestamp
@@ -1333,7 +1334,7 @@ def loop() -> None:
                 for title, text in github.news(pulls):
                     announce(title, text)
                 closed = windows_claude_closed(time.time()) + windows_codex(time.time()) + windows_gemini(time.time())
-            _state = history.update({**collect(), 'usage': current_usage, 'pulls': pulls, 'projects': terminal.projects()}, closed=closed)
+            _state = history.update({**collect(), 'usage': current_usage, 'pulls': pulls, 'reviews': revisao.current(), 'projects': terminal.projects()}, closed=closed)
         except Exception as error:  # o painel não pode cair por um log estranho
             _state = {**_state, 'error': str(error)}
         with _state_changed:
@@ -1627,7 +1628,7 @@ def session_terminal(session_key: str) -> str:
     name = terminal.owners({agent['pid']}, terminal.sessions()).get(agent['pid']) if agent else None
     if not name:
         raise terminal.TerminalError('Esta sessão não está num terminal do painel. Use "Só aprovar" e responda nela.')
-    if (agent.get('task') or {}).get('waiting'):
+    if agent.get('asking'):
         raise terminal.TerminalError('A sessão está com uma pergunta aberta no terminal. Responda lá e tente de novo.')
     return name
 
@@ -1847,7 +1848,11 @@ def terminal_action(connection, message: dict) -> dict:
             if resume and any(a.get('session_key') == f'{agent}:{resume}' and a.get('pid') and not a.get('terminal') and not a.get('detached')
                               for a in _state.get('agents', [])):
                 raise terminal.TerminalError('Essa conversa ainda está aberta em outro terminal. Feche lá e tente de novo.')
-            name = terminal.open_session(agent, folder.strip(), message.get('free') is True, resume)
+            folder = folder.strip()
+            if message.get('copy') is True and not resume:
+                terminal.agent_command(agent)  # agente errado não pode deixar uma cópia para trás
+                folder = terminal.worktree(os.path.expanduser(folder), agent)
+            name = terminal.open_session(agent, folder, message.get('free') is True, resume)
         elif kind == 'terminal_close':
             name = message.get('name')
             terminal.close_session(name)
@@ -1872,6 +1877,45 @@ def terminal_action(connection, message: dict) -> dict:
         return {'type': kind, 'error': str(error)}
     refresh_terminals()
     return {'type': kind, 'name': name}
+
+
+def review_folder(folder) -> str:
+    """Só pasta que o painel já conhece: projeto listado ou sessão que passou por aqui."""
+    known = {*terminal.projects(), *(a.get('dir') for a in [*_state.get('agents', []), *_state.get('history', [])]), *(r['dir'] for r in revisao.current())}
+    if not isinstance(folder, str) or not folder or folder not in known:
+        raise revisao.ReviewError('Escolha um projeto da lista.')
+    return folder
+
+
+def review_action(connection, message: dict) -> dict:
+    """Abre, encerra ou lê uma revisão, ou manda os comentários dela para o terminal de uma sessão, a pedido da página."""
+    kind, folder = message['type'], message.get('dir')
+    reply = {'type': kind, 'dir': folder}
+    try:
+        if not trusted(connection, connection.request):
+            raise revisao.ReviewError('Abra o painel pelo ícone para revisar.')
+        folder = review_folder(folder)
+        if kind == 'review_open':
+            reply.update(revisao.start(folder, message.get('mode') or 'work', PORT), asked=folder)
+        elif kind == 'review_close':
+            revisao.stop(folder)
+        elif kind == 'review_comments':
+            reply['comments'] = revisao.comments(folder)
+            reply['text'] = revisao.message(reply['comments']) if reply['comments'] else ''
+        elif kind == 'review_send':
+            text, key = revisao.message(revisao.comments(folder)), message.get('session_key')
+            agent = next((a for a in _state.get('agents', []) if key and a.get('session_key') == key and not a.get('parent')), {})
+            if not Path(agent.get('dir') or '/').is_relative_to(folder):
+                raise revisao.ReviewError('Essa sessão não está neste projeto.')
+            terminal.send_line(session_terminal(key), text)
+            reply['sent'] = agent['kind']
+        else:
+            raise revisao.ReviewError('Pedido inválido.')
+    except (revisao.ReviewError, terminal.TerminalError) as error:
+        reply['error'] = str(error)
+    except OSError as error:
+        reply['error'] = f'Não foi possível abrir a revisão: {error.strerror}'
+    return reply
 
 
 def terminal_connection(connection) -> None:
@@ -2043,6 +2087,8 @@ def read_decisions(connection, closed: threading.Event) -> None:
                 continue
             if isinstance(message, dict) and str(message.get('type')).startswith('terminal_'):
                 connection.send(json.dumps({'terminal_result': terminal_action(connection, message)}))
+            elif isinstance(message, dict) and str(message.get('type')).startswith('review_'):
+                connection.send(json.dumps({'review_result': review_action(connection, message)}))
             elif isinstance(message, dict) and message.get('type') in ('memory_search', 'memory_page'):
                 connection.send(json.dumps({'memory_result': memory_action(connection, message)}))
             else:
