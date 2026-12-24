@@ -611,6 +611,24 @@ def check_wallpaper(root, evaluate, wait, click, command, width, screenshot):
         assert evaluate("document.documentElement.scrollWidth <= innerWidth"), value
     screenshot('fundo-390.png', beyond=False)
     width(1366)
+    # galeria cheia: uma fileira (duas na tela estreita), com o fundo em uso sempre à vista, e o resto em "Ver todos"
+    assert not evaluate("document.getElementById('wall-more').checkVisibility()"), 'botão sem nada escondido'
+    evaluate("window.wallBefore = [wallpapers, wall]; wallpapers = [...wallpapers, ...Array.from({length:19}, (_, i) => ({id:i.toString(16).padStart(16, '0'), video:false}))]; wall = {...wall, id:wallpapers[2].id}; showWallpaper()")
+    seen = lambda: json.loads(evaluate("JSON.stringify([...document.querySelectorAll('.wall')].map((e, i) => e.checkVisibility() ? i : -1).filter(i => i >= 0))"))
+    rows = lambda: evaluate("new Set([...document.querySelectorAll('.wall')].filter(e => e.checkVisibility()).map(e => e.offsetTop)).size")
+    for value, lines in ((1366, 1), (390, 2), (1366, 1)):
+        width(value)
+        wait(f"new Set([...document.querySelectorAll('.wall')].filter(e => e.checkVisibility()).map(e => e.offsetTop)).size === {lines}")
+        assert len(seen()) < 22 and seen() == list(range(len(seen()))), seen()
+    screenshot('galeria-fechada.png', beyond=False)
+    shown_first = len(seen())
+    assert evaluate("document.getElementById('wall-more').textContent") == 'Ver todos (22)'
+    click('#wall-more')
+    assert len(seen()) == 22 and rows() > 1 and evaluate("document.getElementById('wall-more').textContent") == 'Ver menos'
+    click('#wall-more')
+    evaluate("wall = {...wall, id:wallpapers[20].id}; showWallpaper()")
+    assert seen() == [*range(shown_first - 1), 20], seen()
+    evaluate("[wallpapers, wall] = wallBefore; showWallpaper()")
     click('.wall:last-child .pick')  # o GIF, o mais antigo
     wait("document.querySelector('#wallpaper img')")
     # dividido: um fundo só, visto através das divisões

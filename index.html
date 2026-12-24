@@ -364,6 +364,7 @@ th { font-weight:500; color:var(--muted); }
         <p class="note">PNG, JPEG, WebP, GIF, MP4 ou WebM, até 60 MB. O terminal e a página aberta no Navegador continuam sem fundo.</p>
         <div class="wall-row"><button type="button" id="wall-send">Enviar</button><button type="button" data-wall="">Sem fundo</button><span id="wall-note" role="status"></span></div><input type="file" id="wall-file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" hidden>
         <div id="wall-gallery"></div>
+        <div class="wall-row" id="wall-more-row" hidden><button type="button" id="wall-more" aria-controls="wall-gallery" aria-expanded="false"></button></div>
         <div class="wall-row"><label class="check"><input type="checkbox" id="wall-glass"> Vidro</label><span class="note">Cartões translúcidos, com brilho na borda. Aparece melhor com um papel de parede.</span></div>
         <div class="wall-sliders"><label>Suavizar fundo<output id="wall-soft-out"></output><input type="range" id="wall-soft" min="0" max="90" step="5"></label>
         <label>Transparência do painel<output id="wall-clear-out"></output><input type="range" id="wall-clear" min="0" max="60" step="5"></label></div>
@@ -1695,8 +1696,20 @@ let wallpapers = null;  // null até o servidor dizer; enquanto isso vale o que 
 let wallEnding = null;  // fundo com o primeiro clique em apagar
 let wallNote = '';
 let wallUrl = null;
+let wallAll = false;  // galeria inteira à mostra; fechada, ela mostra uma fileira (duas, se a tela for estreita)
 const stillOnly = globalThis.matchMedia?.('(prefers-reduced-motion:reduce)').matches;
 function setWall(change) { wall = {...wall, ...change}; save('wallpaper', wall); showWallpaper(); }
+function fitGallery() {
+    const box = document.getElementById('wall-gallery'), items = [...box.children];
+    if (!box.clientWidth && items.length) return;  // aba escondida: o observador chama de novo quando ela aparece
+    const columns = getComputedStyle(box).gridTemplateColumns.split(' ').length, room = columns < 5 ? columns * 2 : columns;
+    const chosen = items.findIndex(el => el.querySelector('[aria-pressed=true]')), far = chosen >= room;  // o fundo em uso aparece sempre, no último lugar
+    items.forEach((el, i) => { el.hidden = !wallAll && !(i < room - (far ? 1 : 0) || i === chosen); });
+    const more = document.getElementById('wall-more');
+    document.getElementById('wall-more-row').hidden = items.length <= room;
+    more.textContent = wallAll ? 'Ver menos' : `Ver todos (${items.length})`;
+    more.setAttribute('aria-expanded', wallAll);
+}
 function showWallpaper() {
     setHtml('wall-gallery', (wallpapers || []).map((w, i) => `<span class="wall"><button type="button" class="pick" data-wall="${esc(w.id)}" aria-pressed="${w.id === wall.id}" aria-label="Usar o fundo ${i + 1}"><img src="/fundos/${esc(w.id)}.mini" alt="" loading="lazy"></button><button type="button" class="end" data-wall-end="${esc(w.id)}" aria-label="${wallEnding === w.id ? 'Confirmar: apagar' : 'Apagar'} o fundo ${i + 1}">${wallEnding === w.id ? 'Apagar?' : '×'}</button></span>`).join(''));
     setHtml('wall-note', esc(wallNote));
@@ -1704,6 +1717,7 @@ function showWallpaper() {
     const chosen = wallpapers ? wallpapers.find(w => w.id === wall.id) : wall.id && wall;
     document.getElementById('wall-glass').checked = wall.glass;
     if (!document.body) return;
+    fitGallery();
     document.body.classList.toggle('has-wallpaper', !!chosen);
     document.body.classList.toggle('glass', wall.glass);
     document.body.style.setProperty('--panel', 100 - wall.clear + '%');
@@ -1829,7 +1843,9 @@ async function sendWallpaper(file) {
     } catch (error) { say(error.message); }
     button.disabled = false;
 }
+if (globalThis.ResizeObserver) new ResizeObserver(fitGallery).observe(document.querySelector('#wall h2'));  // o título tem a largura da galeria, e a altura dele não muda com ela
 document.addEventListener('click', e => {
+    if (e.target.closest('#wall-more')) { wallAll = !wallAll; fitGallery(); return; }
     if (e.target.closest('#wall-send')) { document.getElementById('wall-file').click(); return; }
     const end = e.target.closest('[data-wall-end]')?.dataset.wallEnd || null, pick = e.target.closest('[data-wall]');
     if (end && end === wallEnding) {

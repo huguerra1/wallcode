@@ -170,7 +170,8 @@ funciona igual. No WSL, vale também o ai-memory instalado no Windows.
 
 ![Personalização](img/personalizacao.jpg)
 
-- **Papel de parede:** PNG, JPEG, WebP, GIF, MP4 ou WebM, até 60 MB cada e 30 na galeria.
+- **Papel de parede:** PNG, JPEG, WebP, GIF, MP4 ou WebM, até 60 MB cada e 30 na galeria. A galeria mostra uma
+  fileira, sempre com o fundo em uso; **Ver todos** abre o resto.
 - **Vidro:** cartões translúcidos, com brilho na borda. Vem desligado. No Windows, com papel de parede, o vidro é fosco: o fundo aparece
   desfocado atrás do texto. Com vídeo, o desfoque usa o primeiro quadro e fica parado.
 - **Suavizar fundo:** controla quanto da imagem aparece.
