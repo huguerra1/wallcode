@@ -496,6 +496,42 @@ CONTRAST = """(base => {
 })"""
 
 
+def check_frost(evaluate, wait, click, command, themes):
+    """Vidro fosco: só no Windows, legível em qualquer aba e tema, e alinhado com a janela dentro das divisões."""
+    has = "document.body.classList.contains('frost')"
+    assert not evaluate(has), 'no Linux, o Vidro é o de sempre'
+    wsl.ON = True
+    command('Page.reload')
+    wait(f"typeof latest === 'object' && latest?.wsl && {has}")
+    for theme in themes:
+        command('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': theme}]})
+        wait(f"{has} && frost.url && frost.key.endsWith('{theme}')")
+        # a imagem respeita o limite que o --worst promete, ou a conta de contraste abaixo não valeria
+        evaluate("""(() => { window.tones = null; const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = 160; c.height = 90;
+            const p = c.getContext('2d'); p.drawImage(i, 0, 0); const d = p.getImageData(0, 0, 160, 90).data, all = [];
+            for (let n = 0; n < d.length; n += 4) all.push([.2126, .7152, .0722].reduce((s, w, k) => s + w * (d[n + k] / 255) ** 2.2, 0));
+            window.tones = [Math.min(...all), Math.max(...all)]; }; i.src = frost.url; })()""")
+        wait('window.tones')
+        low, high = evaluate('window.tones')
+        assert high <= .09 if theme == 'dark' else low >= .49, (theme, low, high)
+        for tab in ('visao-geral', 'planos', 'terminal', 'navegador', 'sessoes', 'historico', 'memoria', 'testes', 'personalizacao'):
+            evaluate(f"location.hash='#{tab}'")
+            wait(f"document.querySelector('nav a[aria-current]').getAttribute('href') === '#{tab}'")
+            for base in ([255, 255, 255], [0, 0, 0]):
+                worst = json.loads(evaluate(CONTRAST + f'({base})'))
+                assert worst[0] >= 4.5, ('fosco', theme, tab, base, worst)
+    click('[data-layout="terminal planos"]')
+    page = 'paneWindow(leaves(layout)[1].id)'
+    wait(f"layout && {page}?.document.body.style.getPropertyValue('--frost-at')")
+    wait(f"(() => {{ const w = {page}, left = w.frameElement.getBoundingClientRect().x, wide = Math.max(innerWidth, innerHeight * 16 / 9);"
+         " return Math.abs(parseFloat(w.document.body.style.getPropertyValue('--frost-at')) - ((innerWidth - wide) / 2 - left)) < 1; })()")
+    click('[data-layout=""]')
+    wait('!layout')
+    wsl.ON = False
+    command('Page.reload')
+    wait(f"typeof latest === 'object' && latest && !latest.wsl && !{has} && document.body.classList.contains('glass')")
+
+
 def check_wallpaper(root, evaluate, wait, click, command, width, screenshot):
     """Papel de parede: envia GIF e vídeo, anima, ajusta, divide a tela, recarrega e apaga."""
     files = {'fundo.gif': GIF, 'fundo.webm': WEBM, 'fundo.mp4': MP4, 'falso.gif': b'nada'}
@@ -541,6 +577,7 @@ def check_wallpaper(root, evaluate, wait, click, command, width, screenshot):
                 assert worst[0] >= 4.5, (theme, glass, tab, base, worst)
         evaluate("location.hash='#visao-geral'")
         screenshot(f"{'vidro' if glass else 'fundo'}-{theme}.png", beyond=False)
+    check_frost(evaluate, wait, click, command, themes)
     for value in (1366, 880, 390):
         width(value)
         for tab in ('visao-geral', 'terminal', 'testes', 'personalizacao'):

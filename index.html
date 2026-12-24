@@ -200,6 +200,22 @@ pre { background:var(--code); border:1px solid var(--line); border-radius:6px; p
 .glass.has-wallpaper :is(.filters, .step-log, .step-reply, .empty, .plan-gone, #terminal-error:not(:empty)) { background:var(--card); } .glass.has-wallpaper :is(.filters, .step-log, #terminal-error:not(:empty)) { padding:10px 16px; border-radius:20px; }
 .glass .split-menu > div { border-radius:16px; } .glass .pane { border-radius:16px; overflow:hidden; } .glass .pane.active { border-color:var(--accent); }
 .glass :is(#terminal-screen, #web-screen) { border-radius:14px; }
+/* Vidro no Windows (.frost): fosco de verdade. `--frost` é o papel de parede desfocado uma vez só (showFrost), preso à janela: cada
+   cartão mostra o pedaço que está atrás dele. O brilho da imagem tem limite, e `--worst` é a cor dela no pior caso para a leitura. */
+.frost { --worst:rgb(185 185 185); --glare:0%; --tint:color-mix(in srgb, var(--card-solid) calc(var(--panel) * .5), transparent); --sheen:rgb(255 255 255 / .35); --rim:rgb(255 255 255 / .95); --rim-low:rgb(255 255 255 / .6); --drop:rgb(0 0 0 / .22); --fill-in:color-mix(in srgb, #fff 38%, transparent); }
+@media(prefers-color-scheme:dark) { .frost { --worst:rgb(84 84 84); --glare:7%; --sheen:rgb(255 255 255 / .07); --rim:rgb(255 255 255 / .5); --rim-low:rgb(255 255 255 / .22); --drop:rgb(0 0 0 / .5); --fill-in:rgb(0 0 0 / .2); } }
+.glass.frost { --line:color-mix(in srgb, var(--ink) 12%, transparent); --track:color-mix(in srgb, var(--ink) 16%, transparent);
+    --card:linear-gradient(180deg, var(--sheen), transparent min(45%, 90px)), linear-gradient(var(--tint), var(--tint)), var(--frost) var(--frost-at, center) / var(--frost-size, cover) no-repeat fixed, color-mix(in srgb, #fff var(--glare), color-mix(in srgb, var(--card-solid) calc(var(--panel) * .5), var(--worst)));
+    --lens:inset 1px 1px 1px -.5px var(--rim), inset -1px -1px 1px -.5px var(--rim-low), inset 0 0 14px -4px var(--rim-low); }
+.frost :is(.card, .overview, .topbar, .filters, .plan-list a, .plan-banner, .step-log, .empty) > * { --card:var(--fill-in); --code:var(--fill-in); }
+.frost .topbar { background:var(--card); border-radius:999px; }
+.frost :is(.card, .overview, .topbar, .filters, .plan-list a, .plan-banner, .step-log, .empty) { border:1px solid transparent; box-shadow:var(--lens), 0 14px 34px -12px var(--drop); }
+.frost :is(.card, .overview, .filters, .plan-list a, .plan-banner, .empty) { border-radius:24px; }
+.frost .tabs a[aria-current="page"] { background:color-mix(in srgb, var(--ink) 14%, transparent); box-shadow:inset 1px 1px 1px -.5px var(--rim), inset -1px -1px 1px -.5px var(--rim-low); }
+.frost :is(.plan-buttons button, .wall-row button, .terminal-bar button, .web-bar button, .split-menu summary, .term-tabs a, .terminal-form button):not(.primary) { box-shadow:inset 1px 1px 1px -.5px var(--rim), inset -1px -1px 1px -.5px var(--rim-low); }
+.glass.frost #consumption > h2 { margin-bottom:10px; } .glass.frost #consumption > .note { display:none; }  /* cada cartão já diz quando foi medido */
+.frost .usage { align-items:stretch; }
+:root:has(.frost), .frost * { scrollbar-width:thin; scrollbar-color:color-mix(in srgb, var(--ink) 35%, transparent) transparent; }  /* no lugar da barra larga do Windows */
 #wall, #text { gap:14px; } :is(#wall, #text) :is(h2, p) { margin:0; } :is(#wall, #text) h2 { font-size:var(--fs-lg); }
 #text .wall-sliders { align-items:start; } #text label { gap:6px 8px; } #text select, #text input[type=color] { grid-column:1 / -1; width:100%; max-width:none; height:calc(20px + 1em); } #text input[type=color] { padding:3px; background:var(--card); border:1px solid var(--line); border-radius:6px; cursor:pointer; }
 #wall-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; } #wall-gallery:empty { display:none; }
@@ -1415,6 +1431,7 @@ function placePanes() {
         el.classList.toggle('active', leaf.id === activePane);
         el.classList.toggle('off', !!alone && alone !== leaf.id);
         el.querySelectorAll('[data-pane-do=row],[data-pane-do=col]').forEach(b => { b.disabled = current.length >= PANES_MAX; });
+        paneWindow(leaf.id)?.placeFrost?.();
         if (title.textContent !== paneTitle(leaf.hash)) title.textContent = el.querySelector('iframe').title = paneTitle(leaf.hash);
     }
     const old = [...panesBox.querySelectorAll('.pane-bar')];
@@ -1692,7 +1709,52 @@ function showWallpaper() {
     document.body.style.setProperty('--panel', 100 - wall.clear + '%');
     document.body.style.setProperty('--soft', wall.soft / 100);
     if (!inPane) drawWallpaper(chosen || null);
+    if (latest && latest.wsl !== load('wsl', false)) save('wsl', latest.wsl);  // para a próxima abertura já começar certa
+    showFrost(wall.glass && chosen && load('wsl', false) ? chosen.id : null);
 }
+// Vidro fosco, só no Windows. Desfoca a miniatura (de vídeo, o primeiro quadro) uma vez por fundo e tema, e o CSS a usa como imagem:
+// não custa nada com o fundo em movimento e funciona dentro das divisões, ao contrário do `backdrop-filter`.
+const FROST = {dark:.085, light:.5};  // luminância: teto no escuro e piso no claro, para o texto se ler sobre qualquer fundo (o --worst do CSS)
+let frost = {key:'', url:null};
+async function showFrost(id) {
+    const key = id ? id + theme() : '', body = document.body;
+    if (frost.key === key) return;
+    frost.key = key;
+    let url = null;
+    if (id) try {
+        const image = Object.assign(new Image(), {src:`/fundos/${id}.mini`}), canvas = Object.assign(document.createElement('canvas'), {width:160, height:90});
+        await image.decode();
+        const pen = canvas.getContext('2d'), limit = FROST[theme()], dark = theme() === 'dark';
+        pen.filter = 'blur(4px) saturate(1.35)';
+        pen.drawImage(image, -14, -8, 188, 106);  // passa da borda: o desfoque não pega o vazio em volta
+        const pixels = pen.getImageData(0, 0, 160, 90), d = pixels.data, room = dark ? limit ** (1 / 2.2) : 1 - limit ** (1 / 2.2);
+        const tone = i => (.2126 * (d[i] / 255) ** 2.2 + .7152 * (d[i + 1] / 255) ** 2.2 + .0722 * (d[i + 2] / 255) ** 2.2) ** (1 / 2.2), far = i => dark ? tone(i) : 1 - tone(i);
+        for (let i = 0; i < d.length; i += 4) {
+            const goal = room * Math.tanh(far(i) / room / 1.1);  // chega perto do limite aos poucos: cortar de uma vez vira mancha
+            for (let turn = 0; turn < 6 && far(i) > goal + .004; turn++) {  // clarear uma cor viva não acerta de primeira
+                const scale = goal / far(i);
+                for (let c = i; c < i + 3; c++) d[c] = dark ? d[c] * scale : 255 - (255 - d[c]) * scale;
+            }
+        }
+        pen.putImageData(pixels, 0, 0);
+        url = URL.createObjectURL(await new Promise(done => canvas.toBlob(done)));
+    } catch { url = null; }  // sem a miniatura, fica o vidro comum
+    if (frost.key !== key) { if (url) URL.revokeObjectURL(url); return; }  // trocou enquanto desfocava
+    if (frost.url) URL.revokeObjectURL(frost.url);
+    frost.url = url;
+    if (url) body.style.setProperty('--frost', `url("${url}")`); else body.style.removeProperty('--frost');
+    body.classList.toggle('frost', !!url);
+    placeFrost();
+}
+// Numa divisão, a imagem continua alinhada com a janela inteira, e não com o quadro.
+function placeFrost() {
+    if (!inPane || !frost.url) return;
+    const at = frameElement.getBoundingClientRect(), {innerWidth:w, innerHeight:h} = parent, wide = Math.max(w, h * 16 / 9), tall = wide * 9 / 16;
+    document.body.style.setProperty('--frost-size', `${wide}px ${tall}px`);
+    document.body.style.setProperty('--frost-at', `${(w - wide) / 2 - at.x}px ${(h - tall) / 2 - at.y}px`);
+}
+addEventListener('resize', placeFrost);
+darkTheme?.addEventListener('change', showWallpaper);
 async function drawWallpaper(chosen) {
     const box = document.getElementById('wallpaper'), id = chosen?.id || null;
     if (box.shown === id) return;

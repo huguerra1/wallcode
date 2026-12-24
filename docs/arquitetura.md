@@ -155,6 +155,7 @@ Os motivos estão em [seguranca.md](seguranca.md).
 
 - **Um `index.html` gigante.** Sem build não há dependência para atualizar, e a mudança aparece ao salvar.
 - **Sem `backdrop-filter` no Vidro.** O desfoque pesa o tempo todo com fundo animado e não atravessa as divisões, que são iframes.
+  No Windows, o fosco vem de uma cópia pequena do fundo, desfocada uma vez só (`showFrost`).
 - **Divisões são iframes.** Cada uma é uma página completa, então uma aba não precisa saber que existem outras.
 - **No Windows, a janela não é a do Linux.** O Chrome do Ubuntu até abre lá, mas ganha uma moldura clara, não mostra avisos e, só de
   ficar aberto, impede o WSL de devolver memória.

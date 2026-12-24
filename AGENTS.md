@@ -30,6 +30,7 @@ Antes de dar uma tarefa como pronta: os testes Python e o `test_client.cjs` prec
 - `fundos.py` — papel de parede (aba Personalização): galeria em disco, servida em `/fundos/<id>` e alterada por `/fundo` (`trusted()`).
   Só a página de cima desenha o fundo; as divisões ficam transparentes. Não use `backdrop-filter`: com fundo animado, ele custa o tempo todo.
   Com a opção Vidro (`.glass`), o `.shell` não cobre o fundo: texto novo fora de cartão precisa de placa própria (`var(--card)`).
+  No Windows, `showFrost` liga também o `.frost`: ali `--card` é um fundo inteiro, com imagem, e só serve em `background`, nunca em `color-mix`.
 - `wsl.py` e `windows/` — o que só existe no Windows, com o painel no WSL e a janela no Chrome do Windows. A conexão do Windows chega
   como root, então `trusted()` aceita também o cookie com a chave, que só o ícone consegue (`/entrada` → `/entrar`). As sessões, o
   histórico e a memória do Claude do Windows vêm da pasta de usuário de lá (`wsl.home()`), marcados com `windows`: o `pid` deles não é do
