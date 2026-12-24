@@ -507,15 +507,15 @@ def windows_codex(now: float) -> list[dict]:
     """Sessões do Codex do Windows. Os arquivos antigos ele compacta (`.zst`), e o Python daqui não os abre: ficam de fora."""
     home = wsl.home()
     try:
-        files = [f for f in (home / WIN_CODEX).glob('*/*/*/*.jsonl') if now - f.stat().st_mtime < HISTORY_DAYS * 86400] if home else []
+        files = list((home / WIN_CODEX).glob('*/*/*/*.jsonl')) if home else []
     except OSError:
-        return []
+        files = []
     agents = []
     for file in files:
         try:
-            s = codex_session(file, CODEX_EVERY)
+            s = codex_session(file, CODEX_EVERY) if now - file.stat().st_mtime < HISTORY_DAYS * 86400 else None
         except (OSError, ValueError):
-            continue
+            s = (_cache.get(str(file)) or (0, None))[1]  # o Windows negou a leitura agora: vale a anterior, ou a sessão sumiria e viraria aviso
         if not s or not s['prompt']:
             continue
         agents.append({'key': f"codex:{s['id']}", 'session_key': f"codex:{s['id']}", 'kind': 'Codex', 'dir': s['dir'],
@@ -557,7 +557,7 @@ def windows_gemini(now: float) -> list[dict]:
     try:
         rows = gemini_rows(home / WIN_GEMINI) if home else []
     except (OSError, sqlite3.Error):
-        return []
+        rows = _win_gemini['rows']  # banco ocupado: vale a leitura anterior
     agents = []
     for key, title, preview, steps, asked, changed, places, state, killed in rows:
         changed, asked = timestamp(changed), timestamp(asked)
@@ -1323,19 +1323,36 @@ def collect() -> dict:
     return {'agents': agents, 'updated': datetime.now().strftime('%H:%M:%S')}
 
 
+_measured: dict = {'usage': None, 'pulls': None, 'error': '', 'busy': False}  # última medição de uso, cotas e pull requests
+
+
+def measure() -> None:
+    """Uso, cotas, memória e pull requests. Roda numa thread à parte: são programas de fora, e um lento não pode parar os status."""
+    try:
+        _measured['usage'] = usage(time.time())
+        _measured['pulls'] = github.pull_requests(time.time())
+        for title, text in github.news(_measured['pulls']):
+            announce(title, text)
+        _measured['error'] = ''
+    except Exception as error:  # vale a última medição boa
+        _measured['error'] = str(error)
+    finally:
+        _measured['busy'] = False
+
+
 def loop() -> None:
     global _state
-    current_usage, pulls, closed, tick = None, None, [], 0
+    closed, tick = [], 0
     history = History(Path(__file__).with_name('history.json'))
     while True:
         try:
             if tick % 12 == 0:  # uso a cada minuto: os transcripts do Claude são grandes
-                current_usage = usage(time.time())
-                pulls = github.pull_requests(time.time())
-                for title, text in github.news(pulls):
-                    announce(title, text)
+                if not _measured['busy']:
+                    _measured['busy'] = True
+                    threading.Thread(target=measure, daemon=True).start()
                 closed = windows_claude_closed(time.time()) + windows_codex(time.time()) + windows_gemini(time.time())
-            _state = history.update({**collect(), 'usage': current_usage, 'pulls': pulls, 'reviews': revisao.current(), 'projects': terminal.projects()}, closed=closed)
+            _state = history.update({**collect(), 'usage': _measured['usage'], 'pulls': _measured['pulls'], 'reviews': revisao.current(), 'projects': terminal.projects(),
+                                     **({'error': _measured['error']} if _measured['error'] else {})}, closed=closed)
         except Exception as error:  # o painel não pode cair por um log estranho
             _state = {**_state, 'error': str(error)}
         with _state_changed:
@@ -1511,7 +1528,8 @@ def wait_decision(connection, entry: dict, pending: dict) -> None:
         pass
     finally:
         with _state_changed:
-            if pending.pop(entry['id'], None):
+            entry['hooks'] = entry.get('hooks', 1) - 1  # dois hooks podem esperar a mesma resposta: o cartão sai com o último
+            if entry['hooks'] <= 0 and pending.pop(entry['id'], None):
                 plans_changed()
 
 
@@ -1562,7 +1580,9 @@ def command_request(connection) -> None:
         return
     with _state_changed:  # no Windows, um comando que casa com dois filtros chama o hook duas vezes: é uma pergunta só
         same = next((e for e in _plans.values() if e.get('kind') == 'command' and not e.get('decision')
-                     and (e['session_key'], e['command']) == (entry['session_key'], entry['command'])), None)
+                     and all(e[k] == entry[k] for k in ('session_key', 'command', 'dir'))), None)
+        if same:
+            same['hooks'] = same.get('hooks', 1) + 1
     if same:
         wait_decision(connection, same, _plans)
     elif accept(connection, entry, _plans):
@@ -2079,7 +2099,19 @@ def agent_browser(connection) -> None:
         pass
 
 
+def slow_requests(connection, waiting: queue.SimpleQueue) -> None:
+    """Pedidos da página que chamam outro programa, um de cada vez: enquanto respondem, as suas decisões continuam valendo na hora."""
+    while message := waiting.get():
+        name, action = ('review_result', review_action) if message['type'].startswith('review_') else ('memory_result', memory_action)
+        try:
+            connection.send(json.dumps({name: action(connection, message)}))
+        except ConnectionClosed:
+            return
+
+
 def read_decisions(connection, closed: threading.Event) -> None:
+    waiting = queue.SimpleQueue()
+    threading.Thread(target=slow_requests, args=(connection, waiting), daemon=True).start()
     try:
         for message in connection:
             try:
@@ -2088,15 +2120,14 @@ def read_decisions(connection, closed: threading.Event) -> None:
                 continue
             if isinstance(message, dict) and str(message.get('type')).startswith('terminal_'):
                 connection.send(json.dumps({'terminal_result': terminal_action(connection, message)}))
-            elif isinstance(message, dict) and str(message.get('type')).startswith('review_'):
-                connection.send(json.dumps({'review_result': review_action(connection, message)}))
-            elif isinstance(message, dict) and message.get('type') in ('memory_search', 'memory_page'):
-                connection.send(json.dumps({'memory_result': memory_action(connection, message)}))
+            elif isinstance(message, dict) and (str(message.get('type')).startswith('review_') or message.get('type') in ('memory_search', 'memory_page')):
+                waiting.put(message)
             else:
                 decide(message, trusted(connection, connection.request))
     except ConnectionClosed:
         pass
     finally:
+        waiting.put(None)
         closed.set()  # a página fechou: o laço de envio para na hora, sem esperar o próximo ping
         with _state_changed:
             _state_changed.notify_all()

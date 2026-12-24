@@ -1,7 +1,9 @@
 import json
 import re
+import subprocess
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import github
@@ -23,6 +25,11 @@ class GithubTest(unittest.TestCase):
         self.enterContext(patch.object(github, '_read', {'at': 0.0, 'rows': None}))
         self.enterContext(patch.object(github, '_seen', {}))
         self.now = time.time()
+
+    def test_partial_answer_counts_even_when_gh_fails(self):
+        done = subprocess.CompletedProcess([], 1, answer(node(1, 'SUCCESS')), 'Resource protected by organization SAML enforcement')
+        with patch.object(github, 'PROGRAMS', (Path(__file__),)), patch.object(subprocess, 'run', return_value=done):
+            self.assertEqual([p['number'] for p in github.pull_requests(self.now)['items']], [1])
 
     def test_query_only_reads(self):
         self.assertTrue(github.QUERY.startswith('query {'))

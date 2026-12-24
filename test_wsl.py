@@ -419,7 +419,11 @@ class WindowsAgentsTest(unittest.TestCase):
                          {'gemini:a': ('completed', 'minha loja', 'Revise o frete'), 'gemini:b': ('working', 'minha loja', 'Revise o frete')})
         self.assertEqual((len(agents['gemini:a']['completed']), agents['gemini:b']['completed']), (1, []))
         self.assertEqual((path.read_bytes(), sorted(f.name for f in path.parent.iterdir())), (before, [path.name]))
-        path.write_text('isto não é um banco')
+        with patch.object(painel, '_win_gemini', {'sig': None, 'rows': []}), \
+                patch.object(wsl, '_pids', (time.monotonic() + 60, {'agy.exe': frozenset({9})})):
+            good = painel.windows_gemini(self.now)
+            path.write_text('isto não é um banco')  # ou o Windows negou a leitura: a sessão não pode sumir e virar aviso
+            self.assertEqual([a['key'] for a in painel.windows_gemini(self.now)], [a['key'] for a in good])
         with patch.object(painel, '_win_gemini', {'sig': None, 'rows': []}):
             self.assertEqual(painel.windows_gemini(self.now), [])
 

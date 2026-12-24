@@ -20,7 +20,7 @@ Antes de dar uma tarefa como pronta: os testes Python e o `test_client.cjs` prec
 
 ## Arquitetura
 
-- `painel.py` — coleta a cada 5 s (`collect`) e uso/cotas a cada 60 s (`usage`); uma função
+- `painel.py` — coleta a cada 5 s (`collect`) e uso/cotas/PRs a cada 60 s numa thread à parte (`measure`); uma função
   `<agente>_agents` por agente devolve uma linha por sessão. Servidor HTTP + WebSocket no fim do arquivo.
 - `dashboard.py` — regras puras de status, tempo da tarefa e histórico (`History`).
 - `terminal.py` — aba Terminal: abre o devtator num tmux próprio (`-L painel`), lista, encerra e liga a página a ele.

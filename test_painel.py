@@ -3,12 +3,13 @@ import os
 import shlex
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import painel
 import terminal
@@ -627,6 +628,30 @@ for line in sys.stdin:
         with patch.object(painel, 'trusted', return_value=True), patch.object(painel, 'ai_memory', return_value=[]):
             self.assertEqual(painel.memory_action(connection, {'type': 'memory_search', 'text': 'x'})['found'], [])
             self.assertIn('error', painel.memory_action(connection, {'type': 'memory_page', 'place': 'x'}))
+
+
+class LoopTest(unittest.TestCase):
+    def test_slow_program_does_not_hold_the_sessions(self):
+        class Stop(BaseException):
+            pass
+        release, ticks = threading.Event(), []
+        self.addCleanup(release.set)
+        def nap(_):
+            ticks.append(painel._state)
+            if len(ticks) == 3:
+                raise Stop
+        history = Mock(update=lambda state, closed: state)
+        with patch.object(painel, 'usage', side_effect=lambda now: release.wait(5) and {}), patch.object(painel, 'collect', return_value={'agents': ['a']}), \
+                patch.object(painel, 'History', return_value=history), patch.object(painel, '_state', {}), patch.object(painel, '_measured', {'usage': 'antes', 'pulls': None, 'error': '', 'busy': False}), \
+                patch.object(painel.github, 'pull_requests', return_value=None), patch.object(painel.terminal, 'projects', return_value=[]), patch.object(painel.wsl, 'home', return_value=None), \
+                patch.object(painel.time, 'sleep', side_effect=nap):
+            with self.assertRaises(Stop):
+                painel.loop()
+            self.assertEqual([(s['agents'], s['usage']) for s in ticks], [(['a'], 'antes')] * 3)
+            release.set()
+            while painel._measured['busy']:
+                threading.Event().wait(.01)
+            self.assertEqual(painel._measured['usage'], {})
 
 
 class NotificationTest(unittest.TestCase):

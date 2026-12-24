@@ -43,7 +43,7 @@ sequenceDiagram
     end
 ```
 
-O consumo entra a cada minuto, porque os registros são grandes. Um registro quebrado vira "sem medição", e o painel continua de pé.
+O consumo, as cotas e os pull requests entram a cada minuto, numa thread à parte: um programa lento não segura os status. Um registro quebrado vira "sem medição", e o painel continua de pé.
 
 ## Um plano para aprovar
 

@@ -33,7 +33,7 @@ def ask() -> str:
                                   env={**os.environ, 'GH_PROMPT_DISABLED': '1'})
         except (OSError, subprocess.TimeoutExpired):
             done = None
-        if done and done.returncode == 0:
+        if done and done.stdout.strip():  # com uma organização fechada, ele sai com erro e mesmo assim manda o resto
             return done.stdout
     return wsl.run(str(WINDOWS), *command, timeout=20) if wsl.ON and WINDOWS.exists() else ''
 
