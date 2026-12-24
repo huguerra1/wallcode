@@ -172,7 +172,8 @@ class HookTest(unittest.TestCase):
         return page
 
     def held(self, page):
-        while not (plans := json.loads(page.recv(timeout=3)).get('plans')):
+        # com a máquina cheia, só abrir o hook passa de 3 s; um aviso perdido só voltaria aos 20 s, e ainda reprova aqui
+        while not (plans := json.loads(page.recv(timeout=15)).get('plans')):
             pass
         return plans[0]
 
