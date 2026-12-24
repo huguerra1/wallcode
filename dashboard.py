@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 
 def timestamp(value):
@@ -73,6 +73,12 @@ def action_text(raw):
     return 'Executando uma ferramenta' if text else 'Sem ação detalhada disponível'
 
 
+def folder_name(path):
+    """Última pasta do caminho. O de uma sessão do Windows (`C:\\...`) usa a outra barra."""
+    path = str(path or '')
+    return (PureWindowsPath(path) if re.match(r'[A-Za-z]:\\|\\\\', path) else Path(path)).name
+
+
 def decorate(agent, now=None):
     now = now or time.time()
     result = dict(agent)
@@ -80,7 +86,7 @@ def decorate(agent, now=None):
     prompt = clean_text(agent.get('prompt'))
     if prompt.startswith('(ainda sem sessão'):
         prompt = ''
-    project = Path(agent.get('dir') or '').name or 'Sem projeto'
+    project = folder_name(agent.get('dir')) or 'Sem projeto'
     result['project'] = project
     result['title'] = (short(prompt) if prompt else 'Sessão sem tarefa identificada')
     result['action'] = action_text(agent.get('step'))
@@ -130,15 +136,17 @@ class History:
                              'task_finished_at': end, 'recorded_at': end,
                              'reason': 'Processo encerrado sem conclusão registrada.' if interrupted else 'Tarefa concluída.'}
 
-    def update(self, state, now=None):
+    def update(self, state, now=None, closed=()):
+        """`closed` são sessões que não estão em `agents`: delas só entram as tarefas concluídas."""
         now = now or time.time()
         before = json.dumps(self.records, sort_keys=True)
         agents = state['agents']
-        for agent in agents:
+        for agent in [*closed, *agents]:
             for task in agent.get('completed', []):
                 entry = decorate({**agent, 'prompt': task['prompt'], 'final': task['final'],
                                   'task': task, 'status': 'terminou'}, now)
                 self.add(entry, task['finished_at'])
+        for agent in agents:
             if agent.get('task_finished_at'):
                 self.add(agent, agent['task_finished_at'])
             elif agent['status'] in ('terminou', 'interrompido'):

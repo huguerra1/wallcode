@@ -83,6 +83,16 @@ class DashboardTest(unittest.TestCase):
             history = tracker.update({'agents': [a]}, 1000)['history']
             self.assertEqual([item['title'] for item in history], ['Segunda', 'Primeira'])
 
+    def test_closed_session_only_adds_completed_tasks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tracker = History(Path(folder) / 'history.json')
+            closed = self.agent(session_key='claude:fechada', status='terminou', pid=None, dir='C:\\dev\\loja', completed=[
+                {'prompt': 'Primeira', 'final': 'Feita', 'started_at': 800, 'finished_at': 850}])
+            for now in (1000, 1010):
+                result = tracker.update({'agents': []}, now, closed=[closed])
+            self.assertEqual([(item['title'], item['project'], item['activity']) for item in result['history']], [('Primeira', 'loja', 'completed')])
+            self.assertEqual(result['agents'], [])
+
     def test_disappeared_session_has_interrupted_history(self):
         with tempfile.TemporaryDirectory() as folder:
             tracker = History(Path(folder) / 'history.json')

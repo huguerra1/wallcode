@@ -44,6 +44,7 @@ STATIC = {'/static/xterm.js': 'text/javascript; charset=utf-8', '/static/addon-f
 REFRESH = 5  # segundos entre coletas
 STALL = 300  # rodando sem atividade há mais que isso = parado
 WINDOW_H = 12  # agentes terminados aparecem por este tempo
+HISTORY_DAYS = 7  # conversas do Windows que entram no histórico (o mesmo prazo do History)
 HOME = Path.home()
 CODEX_SESSIONS = HOME / '.codex' / 'sessions'
 AGY_DIR = HOME / '.gemini' / 'antigravity-cli'
@@ -52,6 +53,7 @@ KIRO_DIR = HOME / '.kiro'
 MEMORY_PREFIX = os.environ.get('PAINEL_MEMORIA_PREFIXO', '')
 AI_MEMORY = HOME / '.local' / 'lib' / 'ai-memory' / 'ai-memory'
 AGY = HOME / '.local' / 'bin' / 'agy'  # caminho completo: o PATH do serviço systemd não tem ~/.local/bin
+WIN_MEMORY = Path('AppData', 'Local', 'Programs', 'ai-memory', 'ai-memory.exe')  # na pasta do usuário do Windows
 KIRO_CLI = HOME / '.local' / 'bin' / 'kiro-cli'
 PROC_DIR = Path('/proc')
 PLAN_MAX = 50_000  # caracteres de um plano do Claude
@@ -387,6 +389,22 @@ def claude_session(path: Path) -> dict:
     return info
 
 
+def claude_row(pid: int, age: int, folder: str | None, session_id: str | None, registry: dict, info: dict, now: float) -> dict:
+    """Linha de uma sessão aberta do Claude: `registry` é o sessions/<pid>.json dele, e `info`, o resumo da conversa."""
+    idle = max(0, now - info.get('mtime', now - age))
+    active = info.get('active', age <= STALL)
+    if registry.get('status') == 'idle':
+        active = False
+    elif registry.get('status') in ('working', 'running', 'busy'):
+        active = True
+    return {'key': f'claude:{pid}', 'session_key': f'claude:{session_id}' if session_id else f'claude:{pid}', 'kind': 'Claude', 'dir': folder,
+            'status': 'trabalhando' if active and idle <= STALL else 'parado',
+            'age': age, 'idle': int(idle), 'prompt': info.get('prompt', '(ainda sem sessão no log)')[:400], 'first': info.get('first', ''), 'last': short(info.get('last', '')), 'asked_at': info.get('asked_at'),
+            'step': info.get('step', ''), 'steps': info.get('steps', 0), 'final': info.get('final', ''),
+            'task': {**info.get('task', {}), 'active': active, 'waiting': registry.get('status') in ('waiting_permission', 'permission', 'waiting_input') or info.get('task', {}).get('waiting', False)},
+            'completed': info.get('completed', []), 'plan': info.get('plan'), 'said': info.get('said', ''), 'files': [], 'pid': pid}
+
+
 def claude_agents(procs: list[dict], now: float) -> list[dict]:
     agents, used = [], set()
     for p in procs:
@@ -412,20 +430,56 @@ def claude_agents(procs: list[dict], now: float) -> list[dict]:
                 continue
             used.add(str(path))
             break
-        idle = max(0, now - info.get('mtime', now - p['age']))
-        active = info.get('active', p['age'] <= STALL)
-        if registry.get('status') == 'idle':
-            active = False
-        elif registry.get('status') in ('working', 'running', 'busy'):
-            active = True
-        agents.append({'key': f"claude:{p['pid']}", 'session_key': f'claude:{session_id}' if session_id else f"claude:{p['pid']}", 'kind': 'Claude', 'dir': folder,
-                       'status': 'trabalhando' if active and idle <= STALL else 'parado',
-                       'age': p['age'], 'idle': int(idle), 'prompt': info.get('prompt', '(ainda sem sessão no log)')[:400], 'first': info.get('first', ''), 'last': short(info.get('last', '')), 'asked_at': info.get('asked_at'),
-                       'step': info.get('step', ''), 'steps': info.get('steps', 0), 'final': info.get('final', ''),
-                       'task': {**info.get('task', {}), 'active': active, 'waiting': registry.get('status') in ('waiting_permission', 'permission', 'waiting_input') or info.get('task', {}).get('waiting', False)},
-                       'completed': info.get('completed', []), 'plan': info.get('plan'), 'said': info.get('said', ''),
-                       'files': git_changes(folder), 'pid': p['pid']})
+        agents.append({**claude_row(p['pid'], p['age'], folder, session_id, registry, info, now), 'files': git_changes(folder)})
     return agents
+
+
+def windows_claude_agents(now: float) -> list[dict]:
+    """Sessões do Claude abertas no próprio Windows, fora do WSL. O `ps` não as vê: valem o registro delas e a lista de processos de lá."""
+    home = wsl.home()
+    if not home:
+        return []
+    folder, agents = home / '.claude', []
+    try:
+        files = list((folder / 'sessions').glob('*.json'))
+    except OSError:
+        return []
+    for file in files:
+        try:
+            registry = json.loads(file.read_text(errors='replace'))
+            pid, session_id = int(registry['pid']), str(registry['sessionId'])
+            age = max(0, int(now - registry['startedAt'] / 1000))
+            if pid not in wsl.claude_pids() or not re.fullmatch(r'[\w-]+', session_id):
+                continue  # arquivo que sobrou de uma sessão já fechada
+            log = next((folder / 'projects').glob(f'*/{session_id}.jsonl'), None)
+            info = claude_session(log) if log else {}
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        # O número do processo é do Windows e pode repetir um do Linux: vira texto, para ninguém confundir os dois.
+        agents.append({**claude_row(pid, age, registry.get('cwd'), session_id, registry, info, now),
+                       'key': f'claude:win{pid}', 'pid': f'{pid} (Windows)', 'windows': True})
+    return agents + claude_subagents(now, folder, {'windows': True})
+
+
+def windows_claude_closed(now: float) -> list[dict]:
+    """Conversas recentes do Claude do Windows, para o histórico: quase todas terminaram com o painel desligado."""
+    home = wsl.home()
+    sessions = []
+    try:
+        files = list((home / '.claude' / 'projects').glob('*/*.jsonl')) if home else []
+    except OSError:
+        return []
+    for file in files:
+        try:
+            if now - file.stat().st_mtime >= HISTORY_DAYS * 86400:
+                continue
+            info = claude_session(file)
+        except (OSError, ValueError):
+            continue
+        sessions.append({'key': f'claude:{file.stem}', 'session_key': f'claude:{file.stem}', 'kind': 'Claude', 'dir': info.get('cwd'),
+                         'status': 'terminou', 'age': 0, 'idle': 0, 'steps': info['steps'], 'files': [], 'pid': None,
+                         'completed': info['completed'], 'windows': True})
+    return sessions
 
 
 _kiro_sessions: dict[str, tuple[float, dict]] = {}
@@ -569,10 +623,10 @@ def kiro_agents(procs: list[dict], now: float) -> list[dict]:
     return agents
 
 
-def claude_subagents(now: float) -> list[dict]:
+def claude_subagents(now: float, folder: Path | None = None, extra: dict | None = None) -> list[dict]:
     """Subagentes da ferramenta Agent não têm processo: vêm de <sessão>/subagents/agent-*.jsonl."""
     agents = []
-    for path in (CLAUDE_DIR / 'projects').glob('*/*/subagents/agent-*.jsonl'):
+    for path in ((folder or CLAUDE_DIR) / 'projects').glob('*/*/subagents/agent-*.jsonl'):
         try:
             if now - path.stat().st_mtime >= WINDOW_H * 3600:
                 continue
@@ -594,7 +648,7 @@ def claude_subagents(now: float) -> list[dict]:
                        'status': status, 'age': int(info['mtime'] - started), 'idle': int(idle),
                        'prompt': info['prompt'][:400], 'step': info['step'], 'steps': info['steps'], 'final': info['final'],
                        'task': {**info['task'], 'active': status == 'trabalhando'}, 'completed': info['completed'],
-                       'files': [], 'pid': None})
+                       'files': [], 'pid': None, **(extra or {})})
     return agents
 
 
@@ -607,8 +661,11 @@ def project_name(raw: str) -> str:
 
 def memory_recent() -> list[dict] | None:
     """Últimas páginas gravadas no ai-memory, de todos os projetos, em português simples."""
+    program, home = AI_MEMORY, None if AI_MEMORY.exists() else wsl.home()
+    if home and (home / WIN_MEMORY).exists():  # instalado só no Windows
+        program = home / WIN_MEMORY
     try:
-        pages = json.loads(sh(str(AI_MEMORY), 'recent', '--global', '--json', '-n', '30'))
+        pages = json.loads(sh(str(program), 'recent', '--global', '--json', '-n', '30', cwd='/mnt/c' if home else None))
     except json.JSONDecodeError:
         return None  # ai-memory fora do ar ou sem o binário
     if not isinstance(pages, list):
@@ -974,10 +1031,10 @@ def collect() -> dict:
     global _last_agents
     now = time.time()
     procs = processes()
-    agents = codex_agents(procs, now) + claude_agents(procs, now) + claude_subagents(now) + agy_agents(procs, now) + kiro_agents(procs, now)
+    agents = codex_agents(procs, now) + claude_agents(procs, now) + claude_subagents(now) + windows_claude_agents(now) + agy_agents(procs, now) + kiro_agents(procs, now)
     agents = [decorate(a, now) for a in agents]
     current = refresh_terminals()
-    where = terminal.owners({a['pid'] for a in agents if a.get('pid')}, current)
+    where = terminal.owners({a['pid'] for a in agents if a.get('pid') and not a.get('windows')}, current)
     for a in agents:
         a['terminal'] = where.get(a.get('pid'))
     withdraw_docs(agents)
@@ -1004,13 +1061,14 @@ def collect() -> dict:
 
 def loop() -> None:
     global _state
-    current_usage, tick = None, 0
+    current_usage, closed, tick = None, [], 0
     history = History(Path(__file__).with_name('history.json'))
     while True:
         try:
             if tick % 12 == 0:  # uso a cada minuto: os transcripts do Claude são grandes
                 current_usage = usage(time.time())
-            _state = history.update({**collect(), 'usage': current_usage, 'projects': terminal.projects()})
+                closed = windows_claude_closed(time.time())
+            _state = history.update({**collect(), 'usage': current_usage, 'projects': terminal.projects()}, closed=closed)
         except Exception as error:  # o painel não pode cair por um log estranho
             _state = {**_state, 'error': str(error)}
         with _state_changed:
@@ -1266,7 +1324,7 @@ def withdraw_docs(agents: list[dict]) -> None:
 
 def session_terminal(session_key: str) -> str:
     """Terminal do painel em que a sessão roda agora, pronto para receber uma mensagem sua."""
-    agent = next((a for a in _state.get('agents', []) if a.get('session_key') == session_key and a.get('pid') and not a.get('parent')), None)
+    agent = next((a for a in _state.get('agents', []) if a.get('session_key') == session_key and a.get('pid') and not a.get('parent') and not a.get('windows')), None)
     name = terminal.owners({agent['pid']}, terminal.sessions()).get(agent['pid']) if agent else None
     if not name:
         raise terminal.TerminalError('Esta sessão não está num terminal do painel. Use "Só aprovar" e responda nela.')

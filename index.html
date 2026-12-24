@@ -461,7 +461,7 @@ function memoryHtml(u) {
     const pages = u?.memory;
     const now = Date.now() / 1000;
     const line = p => `<li><span class="chip chip-${esc(p.type || 'note')}">${esc(p.label)}</span>${esc(p.title || '')}<span class="note">${[p.updated_at ? `há ${dur(now - p.updated_at)}` : '', p.project, p.detail].filter(Boolean).map(esc).join(' · ')}</span></li>`;
-    const body = !u ? '<p class="note">Aguardando leitura do ai-memory.</p>' : !pages ? '<p class="error">A memória não respondeu. Confira se o ai-memory está ligado.</p>' : !pages.length ? '<p class="note">Nada guardado ainda.</p>'
+    const body = !u ? '<p class="note">Aguardando leitura do ai-memory.</p>' : !pages ? '<p class="error">A memória não respondeu. Confira se o ai-memory está instalado e ligado.</p>' : !pages.length ? '<p class="note">Nada guardado ainda.</p>'
         : `<ul class="memory">${pages.map(line).join('')}</ul>`;
     return '<h2>O que os agentes guardaram na memória</h2>' + body;
 }
@@ -832,6 +832,7 @@ function resumable(a) {
     return ['claude', 'codex'].includes(agent) && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id || '') && !a.parent && a.dir ? {agent, id} : null;
 }
 function terminalLink(a, history) {
+    if (a.windows) return history ? '<span class="note open-terminal-note">Conversa do Windows. Para continuar, use claude --resume lá.</span>' : a.pid ? '<span class="note open-terminal-note">Aberta no Windows, fora do WSL: só leitura.</span>' : '';
     if (history) {
         const talk = resumable(a);
         return talk ? `<button type="button" class="open-terminal" data-resume="${esc(talk.id)}" data-agent-id="${talk.agent}" data-dir="${esc(a.dir)}">Retomar no painel</button>` : '';

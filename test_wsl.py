@@ -298,5 +298,87 @@ class WindowsTest(unittest.TestCase):
             self.assertEqual(wait_for(self.opened), [f'--app={self.origin}/'])
 
 
+class WindowsAgentsTest(unittest.TestCase):
+    """Quem usa o Claude no próprio Windows: sessões, histórico e memória saem da pasta de usuário de lá."""
+    ID = '11111111-2222-3333-4444-555555555555'
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.now = time.time()
+        self.enterContext(patch.object(wsl, 'ON', True))
+        self.enterContext(patch.object(painel, 'CLAUDE_DIR', self.root / 'linux'))
+        self.enterContext(patch.object(painel, '_claude_sessions', {}))
+        self.enterContext(patch.object(wsl, '_home', (0.0, self.root)))
+        self.enterContext(patch.object(wsl, '_pids', (time.monotonic() + 60, frozenset({500}))))
+        self.log = self.root / '.claude' / 'projects' / 'C--dev-loja' / f'{self.ID}.jsonl'
+        self.log.parent.mkdir(parents=True)
+        (self.root / '.claude' / 'sessions').mkdir()
+        self.write_log(self.log)
+        self.register(500, self.ID)
+
+    def write_log(self, path):
+        def at(ago):
+            return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(self.now - ago))
+        lines = [{'type': 'user', 'timestamp': at(90), 'cwd': 'C:\\dev\\loja', 'message': {'content': 'Corrija o frete'}},
+                 {'type': 'assistant', 'timestamp': at(40), 'message': {'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': 'Pronto'}]}},
+                 {'type': 'system', 'subtype': 'turn_duration', 'timestamp': at(39)}]
+        path.write_text('\n'.join(map(json.dumps, lines)))
+
+    def register(self, pid, session_id):
+        (self.root / '.claude' / 'sessions' / f'{pid}.json').write_text(json.dumps({
+            'pid': pid, 'sessionId': session_id, 'cwd': 'C:\\dev\\loja', 'startedAt': (self.now - 100) * 1000, 'status': 'idle'}))
+
+    def test_open_session_appears_and_never_mixes_with_linux(self):
+        self.register(501, self.ID)  # registro que sobrou de um processo já fechado
+        (self.root / '.claude' / 'sessions' / '502.json').write_text('quebrado')
+        agent, = painel.windows_claude_agents(self.now)
+        shown = painel.decorate(agent, self.now)
+        self.assertEqual((shown['title'], shown['project'], shown['activity'], shown['windows']), ('Corrija o frete', 'loja', 'waiting', True))
+        self.assertEqual(agent['session_key'], f'claude:{self.ID}')
+        self.assertNotIsInstance(agent['pid'], int, 'o número é do Windows e pode ser o de outro processo no Linux')
+        with patch.object(painel, 'processes', return_value=[]), patch.object(painel, 'agy_agents', return_value=[]), \
+                patch.object(painel, 'kiro_agents', return_value=[]), patch.object(painel, 'codex_agents', return_value=[]), \
+                patch.object(painel, 'refresh_terminals', return_value=[]), patch.object(painel, 'notify'), \
+                patch.object(terminal, 'owners', return_value={}) as owners:
+            self.assertEqual([a['key'] for a in painel.collect()['agents']], ['claude:win500'])
+            self.assertEqual(owners.call_args.args[0], set())
+
+    def test_recent_conversations_go_to_history(self):
+        old = self.log.with_name('velha.jsonl')
+        self.write_log(old)
+        os.utime(old, (self.now - 8 * 86400,) * 2)
+        closed, = painel.windows_claude_closed(self.now)
+        self.assertEqual([task['prompt'] for task in closed['completed']], ['Corrija o frete'])
+        history = painel.History(self.root / 'history.json').update({'agents': []}, self.now, closed=[closed])['history']
+        self.assertEqual([(h['title'], h['project'], h['windows']) for h in history], [('Corrija o frete', 'loja', True)])
+
+    def test_memory_comes_from_windows_when_linux_has_none(self):
+        program = self.root / painel.WIN_MEMORY
+        program.parent.mkdir(parents=True)
+        program.touch()
+        with patch.object(painel, 'AI_MEMORY', self.root / 'nada'), patch.object(painel, 'sh', return_value='[]') as sh:
+            self.assertEqual(painel.memory_recent(), [])
+            self.assertEqual(sh.call_args.args[0], str(program))
+        with patch.object(painel, 'AI_MEMORY', program.with_name('ai-memory.exe')), patch.object(painel, 'sh', return_value='') as sh:
+            self.assertIsNone(painel.memory_recent())
+
+    def test_windows_process_list_survives_a_failure(self):
+        listing = '"claude.exe","700","Console","1","200.000 K"\r\n"claude.exe","701","Console","1","80.000 K"\r\n'
+        for answer, expected in ((listing, {700, 701}), ('', {500}), ('INFO: nenhuma tarefa\r\n', set())):  # vazio é falha
+            with patch.object(wsl, '_pids', (0.0, frozenset({500}))), patch.object(wsl, 'run', return_value=answer):
+                self.assertEqual(wsl.claude_pids(), expected)
+
+    def test_home_is_only_asked_inside_wsl(self):
+        with patch.object(wsl, '_home', (0.0, None)), patch.object(wsl, 'run', side_effect=['C:\\Users\\ana\r\n', f'{self.root}\n']):
+            self.assertEqual(wsl.home(), self.root)
+        with patch.object(wsl, '_home', (0.0, None)), patch.object(wsl, 'run', return_value='') as run:
+            self.assertIsNone(wsl.home())
+            self.assertIsNone(wsl.home())
+            self.assertEqual(run.call_count, 1, 'sem resposta, espera antes de perguntar de novo')
+        with patch.object(wsl, 'ON', False):
+            self.assertIsNone(wsl.home())
+            self.assertEqual((painel.windows_claude_agents(self.now), painel.windows_claude_closed(self.now)), ([], []))
+
+
 if __name__ == '__main__':
     unittest.main()

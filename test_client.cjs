@@ -297,6 +297,10 @@ assert.match(elements.list.innerHTML, /href="#terminal\/portal">Abrir terminal/)
 sendTerminals([], [{...sessionAgent, terminal:null}]);
 assert.match(elements.list.innerHTML, /Aberta fora do painel, só leitura\. Para controlar/);
 assert.doesNotMatch(elements.list.innerHTML, /Abrir terminal/);
+sendTerminals([], [{...sessionAgent, terminal:null, windows:true, pid:'10 (Windows)'}], [{...sessionAgent, key:'h0', pid:null, activity:'completed', recorded_at:now, windows:true}]);
+assert.match(elements.list.innerHTML, /Aberta no Windows, fora do WSL: só leitura/);
+assert.match(elements['history-list'].innerHTML, /Conversa do Windows/);
+assert.doesNotMatch(elements['history-list'].innerHTML, /data-resume/);  // a conversa não existe no WSL
 const done = {...sessionAgent, key:'h1', pid:null, activity:'completed', recorded_at:now};
 sendTerminals([], [], [done]);
 assert.match(elements['history-list'].innerHTML, new RegExp(`data-resume="${talk}" data-agent-id="claude" data-dir="/portal"`));

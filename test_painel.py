@@ -31,6 +31,7 @@ class AgentDetectionTest(unittest.TestCase):
             patcher = patch.object(painel, name, path)
             patcher.start()
             self.addCleanup(patcher.stop)
+        self.enterContext(patch.object(painel.wsl, 'home', return_value=None))  # nem as sessões de verdade do Windows
         self.ps = []
         patcher = patch.object(painel, 'sh', side_effect=lambda *args, **kwargs: '\n'.join(self.ps))
         patcher.start()
@@ -573,6 +574,7 @@ for line in sys.stdin:
 
 class NotificationTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(painel.wsl, 'home', return_value=None))
         painel._last_status.clear()
         painel._last_agents.clear()
         self.agent = {'key': 'claude:100', 'kind': 'Claude', 'dir': '/projeto',
