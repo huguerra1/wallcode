@@ -85,6 +85,31 @@ class TerminalTest(unittest.TestCase):
     def screen(self, name):
         return terminal.tmux('capture-pane', '-p', '-J', '-t', f'={name}:').stdout
 
+    def git(self, folder, *args):
+        return subprocess.run(['git', '-C', str(folder), '-c', 'user.name=t', '-c', 'user.email=t@t', *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_open_in_a_separate_copy(self):
+        page = self.enterContext(self.connect('/ws'))
+        before = sorted(self.root.iterdir())
+        self.assertIn('repositório', self.ask(page, type='terminal_open', agent='claude', dir=str(self.folder), copy=True)['error'])
+        self.git(self.folder, 'init', '-q')
+        self.assertIn('um commit', self.ask(page, type='terminal_open', agent='claude', dir=str(self.folder), copy=True)['error'])
+        (self.folder / 'api').mkdir()
+        (self.folder / 'api' / 'a.txt').write_text('um')
+        self.git(self.folder, 'add', '.')
+        self.git(self.folder, 'commit', '-qm', 'um')
+        (self.folder / 'api' / 'a.txt').write_text('sem commit')
+        self.assertIn('desconhecido', self.ask(page, type='terminal_open', agent='nada', dir=str(self.folder), copy=True)['error'])
+        self.assertEqual(sorted(self.root.iterdir()), before, 'pedido recusado não deixa cópia para trás')
+        for number, inside in ((1, ''), (2, 'api')):
+            name = self.ask(page, type='terminal_open', agent='claude', dir=str(self.folder / inside), copy=True)['name']
+            copy = self.root / f"Minha loja's-claude-{number}"
+            self.assertEqual(terminal.tmux('show-options', '-qv', '-t', name, '@pasta').stdout.strip(), str(copy / inside) if inside else str(copy))
+            self.assertEqual((self.git(copy, 'branch', '--show-current'), (copy / 'api' / 'a.txt').read_text()), (f'agente/claude/{number}', 'um'))
+            terminal.close_session(name)
+            self.assertTrue(copy.is_dir(), 'encerrar o terminal não apaga a cópia')
+        self.assertEqual((self.folder / 'api' / 'a.txt').read_text(), 'sem commit')
+
     def test_open_type_read_resize_and_close(self):
         with self.connect('/ws') as page:
             result = self.ask(page, type='terminal_open', agent='claude', dir=str(self.folder), free=True)

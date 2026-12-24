@@ -107,6 +107,36 @@ def free_name(folder: Path, taken: set[str]) -> str:
     return next(name for n in range(1, 1000) if (name := base if n == 1 else f'{base}-{n}') not in {*taken, 'geral'})  # 'geral' é o navegador que não é de nenhum terminal
 
 
+def worktree(folder: str, agent: str) -> str:
+    """Cria uma cópia do repositório ao lado dele, numa branch própria, para dois agentes não mexerem nos mesmos arquivos. Devolve a pasta.
+
+    Ela começa do último commit. Ninguém aqui a apaga: isso é com você, depois de juntar o que ela tem."""
+    if agent not in AGENTS:
+        raise TerminalError('Agente desconhecido.')
+
+    def git(*args: str, timeout: int = 10) -> subprocess.CompletedProcess:
+        try:
+            return subprocess.run(['git', '-C', folder, *args], capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return subprocess.CompletedProcess(args, 1, '', str(error))
+    if not folder.startswith('/') or not os.path.isdir(folder):
+        raise TerminalError('Essa pasta não existe.')
+    root = Path(git('rev-parse', '--show-toplevel').stdout.strip() or '/')
+    if root == Path('/') or git('rev-parse', '--verify', '-q', 'HEAD').returncode:
+        raise TerminalError('Para abrir em cópia separada, a pasta precisa ser um repositório do Git com pelo menos um commit.')
+    for number in range(1, 100):
+        copy, branch = root.with_name(f'{root.name}-{agent}-{number}'), f'agente/{agent}/{number}'
+        if not copy.exists() and git('show-ref', '--verify', '-q', f'refs/heads/{branch}').returncode:
+            break
+    else:
+        raise TerminalError('Há cópias demais desse projeto. Apague as que não usa com git worktree remove.')
+    done = git('worktree', 'add', '-q', '-b', branch, str(copy), timeout=120)
+    if done.returncode:
+        raise TerminalError('O Git não criou a cópia: ' + (done.stderr.strip()[-300:] or 'sem detalhe'))
+    inside = copy / os.path.relpath(os.path.realpath(folder), os.path.realpath(root))
+    return os.path.normpath(inside) if inside.is_dir() else str(copy)
+
+
 def open_session(agent: str, folder: str, free: bool = False, resume: str | None = None) -> str:
     """Abre o devtator na pasta, com o agente, e devolve o nome da sessão do tmux."""
     agent_command(agent, free, resume)  # recusa o pedido errado antes de olhar a pasta
