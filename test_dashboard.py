@@ -24,6 +24,12 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(decorate(self.agent(status='parado', task={'active': False}))['activity'], 'waiting')
         self.assertEqual(decorate(self.agent(task={'waiting': True}))['activity'], 'waiting')
 
+    def test_open_question_reaches_the_state_that_the_panel_reads(self):
+        agents = [decorate(self.agent(task={'started_at': 900, 'waiting': waiting}), 1000) for waiting in (True, False)]
+        with tempfile.TemporaryDirectory() as folder:
+            state = History(Path(folder) / 'h.json').update({'agents': agents}, 1000)
+        self.assertEqual([a['asking'] for a in state['agents']], [True, False], 'é por aqui que o painel sabe que não pode digitar no terminal')
+
     def test_finished_task_keeps_session_waiting(self):
         a = decorate(self.agent(status='parado', final='Concluído', task={'started_at': 900, 'finished_at': 950}), 1000)
         self.assertEqual(a['activity'], 'waiting')

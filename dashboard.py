@@ -106,7 +106,7 @@ def decorate(agent, now=None):
         activity, reason = 'waiting', 'Sessão ociosa; aguardando uma nova instrução.'
     elif agent['status'] == 'parado':
         activity, reason = 'stalled', 'Sem atividade recente. Pode estar executando um comando longo; travamento não confirmado.'
-    result.update(activity=activity, reason=reason)
+    result.update(activity=activity, reason=reason, asking=activity == 'waiting' and bool(task.get('waiting')))
     start, end = task.get('started_at'), task.get('finished_at')
     result['task_started_at'] = start
     result['task_finished_at'] = end
@@ -130,7 +130,7 @@ class History:
         token = f"{agent.get('session_key', agent['key'])}:{agent.get('task_started_at')}:{end}"
         key = 'history:' + hashlib.sha256(token.encode()).hexdigest()[:24]
         # O plano, o que o agente disse, o terminal e os pedidos que dão título a ele são da sessão aberta, não de cada turno.
-        self.records[key] = {**{k: v for k, v in agent.items() if k not in ('plan', 'said', 'terminal', 'first', 'last', 'asked_at')}, 'key': key, 'pid': None, 'completed': [],
+        self.records[key] = {**{k: v for k, v in agent.items() if k not in ('plan', 'said', 'terminal', 'first', 'last', 'asked_at', 'asking')}, 'key': key, 'pid': None, 'completed': [],
                              'status': 'interrompido' if interrupted else 'terminou',
                              'activity': 'interrupted' if interrupted else 'completed',
                              'task_finished_at': end, 'recorded_at': end,

@@ -209,7 +209,7 @@ class DocTest(unittest.TestCase):
     def test_refused_approval_stays_on_the_page_with_the_reason(self):
         page = self.page()
         hook, docs = self.show(page, 'pr.md')
-        for change, reason in (({'pid': 8}, 'não está num terminal'), ({'task': {'waiting': True}}, 'pergunta aberta')):
+        for change, reason in (({'pid': 8}, 'não está num terminal'), ({'asking': True}, 'pergunta aberta')):
             painel._state = {'agents': [{**self.agent, **change}]}
             self.decide(page, docs['pr.md'], 'approve', follow=True)
             self.plans(page, lambda plans: plans and reason in plans[0].get('error', ''))
