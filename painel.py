@@ -1537,7 +1537,11 @@ def terminal_action(connection, message: dict) -> dict:
     try:
         if not trusted(connection, connection.request):
             raise terminal.TerminalError('Só a página do painel pode mexer nos terminais.')
-        if kind == 'terminal_open':
+        if kind == 'terminal_open' and 'like' in message:  # o + da barra: outro igual ao que está aberto
+            like = terminal.check(message['like'])
+            running = next((a.get('kind', '') for a in _state.get('agents', []) if a.get('terminal') == like and not a.get('parent')), '')
+            name = terminal.open_session(*terminal.settings(like, running))
+        elif kind == 'terminal_open':
             agent, folder, resume = message.get('agent'), message.get('dir'), message.get('resume') or None
             if not isinstance(agent, str) or not isinstance(folder, str) or not isinstance(resume, (str, type(None))):
                 raise terminal.TerminalError('Pedido inválido.')

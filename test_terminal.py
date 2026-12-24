@@ -114,6 +114,21 @@ class TerminalTest(unittest.TestCase):
                         term.recv(timeout=5)
         self.assertEqual(terminal.sessions(), [])
 
+    def test_another_one_like_this(self):
+        with self.connect('/ws') as page:
+            for free, base in ((True, 'minha-loja-s'), (False, 'minha-loja-s-3')):
+                self.assertEqual(self.ask(page, type='terminal_open', agent='claude', dir=str(self.folder), free=free)['name'], base)
+                copy = self.ask(page, type='terminal_open', like=base)['name']
+                self.assertEqual(terminal.settings(copy), ('claude', str(self.folder), free))
+                wait_for(lambda: 'com [' in self.screen(copy))
+                self.assertEqual('--livre' in self.screen(copy), free)
+            for name in ('nada', '../x', None):
+                self.assertIn('não está mais aberto', self.ask(page, type='terminal_open', like=name)['error'])
+            # aberto pelo `dev`: sem dados guardados, vale a pasta em que nasceu e o agente que roda nele
+            terminal.tmux('new-session', '-d', '-s', 'dev-1', '-c', str(self.folder), 'sleep 60')
+            self.assertEqual(terminal.settings('dev-1', 'Claude'), ('claude', str(self.folder), False))
+            self.assertEqual(terminal.settings('dev-1'), ('shell', str(self.folder), False))
+
     def test_agent_that_ends_closes_the_terminal(self):
         name = terminal.open_session('shell', str(self.folder))
         wait_for(lambda: 'agente em' in self.screen(name))

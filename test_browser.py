@@ -82,7 +82,7 @@ def check_terminal(root, evaluate, wait, click, command, width, screenshot):
             wait(f'innerHeight === {height}')
             wait(inside)
     width(1366)
-    assert evaluate("document.querySelector('.terminal-bar [data-beside]').dataset.webName") == 'loja'
+    assert not evaluate("Boolean(document.querySelector('.terminal-bar [data-beside]'))"), 'o Navegador abre pelas abas do topo'
     # dividir com o terminal ou o navegador em tela cheia: a página de fora sai de baixo das divisões
     for full in ('#terminal/loja', '#navegador'):
         evaluate(f"location.hash='{full}'")
@@ -159,13 +159,26 @@ def check_terminal(root, evaluate, wait, click, command, width, screenshot):
     evaluate('terminals = tabsBefore; renderTerminals()')
     click('.term-tabs a[href="#terminal/estoque"]')
     wait("view?.name === 'estoque'")
-    click('#terminal-bar [data-end]')
-    click('#terminal-bar [data-end]')
-    wait("location.hash === '#terminal'")
-    evaluate("location.hash='#terminal/loja'")
+    # +: outro igual, colado na última aba
+    gap = "document.querySelector('[data-more]').getBoundingClientRect().left - document.querySelector('.term-tabs .tab:last-child').getBoundingClientRect().right"
+    assert 0 <= evaluate(gap) < 14, evaluate(gap)
+    click('[data-more]')
+    wait("view?.name === 'estoque-2' && document.querySelectorAll('.term-tabs a').length === 3")
+    wait("document.querySelector('.xterm-rows')?.textContent.includes('agente pronto')")
+    assert terminal.settings('estoque-2') == terminal.settings('estoque')
+    assert evaluate("[...document.querySelectorAll('.term-tabs .label')].every(e => e.scrollWidth <= e.clientWidth)"), 'nome cortado com espaço sobrando'
+    screenshot('terminal-mais.png', beyond=False)
+    evaluate('setWall({glass:true})')
+    screenshot('terminal-mais-vidro.png', beyond=False)
+    evaluate('setWall({glass:false})')
+    # x da aba: um clique encerra. Outra aba não tira da atual; a atual leva à vizinha
+    assert not evaluate("Boolean(document.querySelector('#terminal-bar [data-end]'))")
+    click('[data-end-now=estoque]')
+    wait("document.querySelectorAll('.term-tabs a').length === 2 && view?.name === 'estoque-2'")
+    assert evaluate("document.activeElement.closest('#terminal-screen') !== null"), 'encerrar outra aba tirou o teclado do terminal'
+    click('[data-end-now=estoque-2]')
     wait("view?.name === 'loja'")
-    click('[data-end]')
-    click('[data-end]')
+    click('[data-end-now=loja]')
     wait("location.hash === '#terminal'")
     assert terminal.sessions() == []
     evaluate("location.hash='#terminal/loja'")
@@ -224,11 +237,15 @@ def check_windows(root, evaluate, wait, click, command, width, screenshot):
         wait("(navigator.clipboard.readText().then(t => { window.copied = t; }), window.copied === 'copiado: ação ✓')")
         # Abrir janela: só o terminal, sem abas, e sem mexer no arranjo da principal
         evaluate("(real => { window.open = (...args) => window.other = real.apply(window, args); })(window.open)")
-        spot = json.loads(evaluate("(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('#terminal-bar [data-window]').getBoundingClientRect())"))
+        assert not evaluate("Boolean(document.querySelector('#terminal-bar :is([data-window], [data-rename])'))"), 'renomear e abrir janela ficam só na lista'
+        evaluate("location.hash='#terminal'")
+        wait("document.querySelector('#terminal-list [data-window]')?.checkVisibility()")
+        evaluate("document.querySelector('#terminal-list [data-window]').scrollIntoView({block:'center'})")
+        spot = json.loads(evaluate("(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))(document.querySelector('#terminal-list [data-window]').getBoundingClientRect())"))
         for kind in ('mousePressed', 'mouseReleased'):  # clique de verdade: sem ele o Chrome bloqueia a janela
             command('Input.dispatchMouseEvent', {'type': kind, 'x': spot[0], 'y': spot[1], 'button': 'left', 'clickCount': 1})
         wait("window.other?.document.querySelector('.xterm-rows')?.textContent.includes('agente pronto')")
-        inside = "Array.from(other.document.querySelectorAll('.topbar, .terminal-bar > a, .term-tabs, [data-window]')).some(e => e.checkVisibility())"
+        inside = "Array.from(other.document.querySelectorAll('.topbar, .terminal-bar > a, .tab-row')).some(e => e.checkVisibility())"
         assert not evaluate(inside), 'a janela do terminal mostrou as abas'
         wait("other.document.title === 'loja · Wallcode' && other.document.querySelector('.xterm-screen').getBoundingClientRect().height > other.innerHeight - 90")
         before = evaluate("localStorage.getItem('painel:layout')")

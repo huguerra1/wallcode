@@ -132,6 +132,21 @@ def open_session(agent: str, folder: str, free: bool = False, resume: str | None
     return name
 
 
+def settings(name: str, running: str = '') -> tuple[str, str, bool]:
+    """Agente, pasta e "sem pedir permissão" de um terminal aberto, para abrir outro igual.
+
+    O aberto pelo `dev` não guarda agente nem pasta: vale o que está rodando nele (`running`) e onde ele nasceu, pedindo permissão."""
+    lines = tmux('list-panes', '-s', '-t', '=' + check(name), '-F', '#{@agente}|#{@pasta}|#{session_path}|#{pane_start_command}').stdout.splitlines()
+    panes = [parts for line in lines if len(parts := line.split('|', 3)) == 4]
+    if not panes:
+        raise TerminalError('Esse terminal não está mais aberto.')
+    agent, folder, born = panes[0][:3]
+    agent = agent or next((key for key, spec in AGENTS.items() if spec['label'] == running), 'shell')
+    spec = AGENTS.get(agent, {})
+    free = bool(spec.get('free')) and any(f"{spec['command']} {spec['free']}" in pane[3] for pane in panes)
+    return agent, folder or born, free
+
+
 def check(name) -> str:
     if not isinstance(name, str) or not NAME.fullmatch(name) or tmux('has-session', '-t', '=' + name).returncode:
         raise TerminalError('Esse terminal não está mais aberto.')

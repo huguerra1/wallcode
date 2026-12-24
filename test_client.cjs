@@ -343,6 +343,27 @@ handlers.click(target({'[data-end]':{end:'portal'}}));
 assert.deepEqual(lastSent(), {type:'terminal_close', name:'portal'});
 handlers.click(target({'[data-window]':{window:'portal'}}));
 assert.deepEqual(lastSent(), {type:'terminal_window', name:'portal'});
+// O + ao lado das abas pede outro terminal igual ao aberto; enquanto abre, um segundo clique não vale.
+handlers.click(target({'[data-more]':{more:'portal'}}));
+assert.deepEqual(lastSent(), {type:'terminal_open', like:'portal'});
+assert.match(vm.runInContext("terminalTabs('portal')", context), /<\/div><button[^>]* data-more="portal"[^>]* disabled>/);
+answer({type:'terminal_open', error:'x'});
+assert.doesNotMatch(vm.runInContext("terminalTabs('portal')", context), / disabled>/);
+// x de cada aba: um clique encerra, e o clique duplo não manda de novo.
+assert.match(vm.runInContext("terminalTabs('portal')", context), /<\/a><button[^>]* data-end-now="portal"/);
+const beforeEnd = sentCount();
+handlers.click(target({'[data-end-now]':{endNow:'portal'}}));
+handlers.click(target({'[data-end-now]':{endNow:'portal'}}));
+assert.equal(sentCount(), beforeEnd + 1);
+assert.deepEqual(lastSent(), {type:'terminal_close', name:'portal'});
+answer({type:'terminal_close', name:'portal'});
+// Na janela de um terminal só, encerrar é um x que vira o pedido de confirmação.
+const endOf = () => vm.runInContext("endButton('portal')", context);
+assert.match(endOf(), /aria-label="Encerrar terminal"><svg/);
+handlers.click(target({'[data-end]':{end:'portal'}}));
+assert.match(endOf(), /data-end="portal">Confirmar: encerrar</);
+handlers.click(target({}));
+assert.match(endOf(), /<svg/, 'clicar fora desiste');
 // Título fixo: o primeiro pedido (ou o nome dado) em cima, o último embaixo; Renomear manda o texto, cancelar não manda nada.
 sendTerminals([{...evil, label:'Deploy <b>sábado'}], [{...sessionAgent, terminal:'portal', title:'<task-notification>', last:'e agora?'}]);
 assert.match(elements['terminal-list'].innerHTML, /<h2 class="task-title">Deploy &lt;b&gt;sábado<\/h2><p class="note">Último pedido: e agora\?/);

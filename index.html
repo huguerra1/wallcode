@@ -124,13 +124,19 @@ pre { background:var(--code); border:1px solid var(--line); border-radius:6px; p
 .terminal-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-bottom:8px; font-size:var(--fs-md); }
 .terminal-bar a { color:var(--ink); text-underline-offset:3px; }
 /* um terminal por aba: encolhem até 16ch e depois rolam para o lado */
-.term-tabs { flex:1 1 240px; min-width:0; display:flex; gap:4px; overflow-x:auto; scrollbar-width:thin; }
-.terminal-bar .term-tabs a { flex:0 1 28ch; min-width:16ch; width:max-content; display:flex; align-items:center; gap:7px; padding:5px 10px; color:var(--muted); background:var(--card); border:1px solid var(--line); border-radius:6px; text-decoration:none; }
+.tab-row { flex:1 1 240px; min-width:0; display:flex; align-items:center; gap:6px; }  /* o + fica colado na última aba e não rola com elas */
+.term-tabs { flex:0 1 auto; min-width:0; display:flex; gap:4px; overflow-x:auto; scrollbar-width:thin; }
+.term-tabs .tab { position:relative; flex:0 1 auto; min-width:16ch; max-width:28ch; width:max-content; display:flex; }
+.terminal-bar .term-tabs .tab .tab-x { position:absolute; right:5px; top:50%; translate:0 -50%; display:grid; place-items:center; width:22px; height:22px; padding:0; color:var(--muted); background:none; border-color:transparent; border-radius:999px; box-shadow:none; }
+.terminal-bar .term-tabs .tab .tab-x:hover { color:var(--ink); background:color-mix(in srgb, var(--ink) 16%, transparent); } .tab-x svg { width:12px; height:12px; }
+.terminal-bar .term-tabs a { flex:1; min-width:0; display:flex; align-items:center; gap:7px; padding:5px 32px 5px 10px; color:var(--muted); background:var(--card); border:1px solid var(--line); border-radius:6px; text-decoration:none; }
 .terminal-bar .term-tabs a:hover { color:var(--ink); border-color:var(--muted); }
 .terminal-bar .term-tabs a[aria-current=page] { color:var(--ink); font-weight:600; border-color:var(--accent); }
 .term-tabs a:focus-visible { outline-offset:-2px; }
 .term-tabs .label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .term-tabs .dot { flex-shrink:0; }
 .terminal-bar .buttons { margin-left:auto; display:flex; gap:8px; }
+.terminal-bar :is(.end-x, .more-x) { flex-shrink:0; display:grid; place-items:center; width:30px; height:30px; padding:0; }
+:is(.end-x, .more-x, .tab-x) svg { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.6; pointer-events:none; }
 #terminal-screen { box-sizing:content-box; flex:1; min-height:200px; padding:6px; background:#121212; border:1px solid var(--line); border-radius:8px; overflow:hidden; }  /* content-box: o FitAddon não desconta margem e borda, e a última linha saía cortada */
 /* navegador: a imagem vem do Chrome sem janela do painel; lista e aviso são desenhados aqui */
 .web-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; font-size:var(--fs-sm); }
@@ -194,7 +200,7 @@ pre { background:var(--code); border:1px solid var(--line); border-radius:6px; p
 .glass .tabs a[aria-current="page"] { background:color-mix(in srgb, var(--ink) 13%, transparent); box-shadow:inset 1px 1px 0 var(--shine), inset -1px -1px 0 var(--edge); }
 .glass :is(button, select, .enter, .split-menu summary, .term-tabs a):not(.wall *, .actions *, .pane-head *, #web-options *, .step-shot *) { border-radius:999px; }
 .glass :is(.plan-buttons button, .wall-row button, .terminal-bar button, .web-bar button, .split-menu summary, .term-tabs a, .terminal-form button):not(.primary) { box-shadow:inset 1px 1px 0 var(--shine), 0 2px 6px var(--drop); }
-.glass .terminal-bar .term-tabs { padding:2px 2px 4px; } .glass .terminal-bar .term-tabs a { border-radius:999px; padding-inline:14px; }
+.glass .terminal-bar .term-tabs { padding:2px 2px 4px; } .glass .terminal-bar .term-tabs a { border-radius:999px; padding-left:14px; }
 .glass :is(.plan-text, pre, textarea, .step-reply) { border-radius:14px; } .glass .wall .pick { border-radius:12px; }
 .glass.has-wallpaper :is(.section, #consumption > h2, #consumption > .note, .plan-back, .terminal-bar > a, .terminal-bar > .note:not(:empty)) { width:fit-content; padding:4px 12px; border-radius:999px; background:var(--card); }
 .glass.has-wallpaper :is(.filters, .step-log, .step-reply, .empty, .plan-gone, #terminal-error:not(:empty)) { background:var(--card); } .glass.has-wallpaper :is(.filters, .step-log, #terminal-error:not(:empty)) { padding:10px 16px; border-radius:20px; }
@@ -249,7 +255,7 @@ th { font-weight:500; color:var(--muted); }
 :is(#plans-banner, #notices-banner):empty { display:none; }
 #locked { margin-bottom:12px; } .split-on #locked { margin:8px; }
 /* Abrir janela, no Windows: a mesma página, só com o terminal */
-.in-window :is(.topbar, .terminal-bar > a, .term-tabs, [data-window]) { display:none; }
+.in-window :is(.topbar, .terminal-bar > a, .tab-row) { display:none; }
 .plan-banner { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:10px 16px; border:1px solid var(--line); border-left:3px solid var(--amber); border-radius:8px; background:var(--card); font-size:var(--fs-md); }
 .plan-banner strong { color:var(--amber); }
 .plan-banner a, .plan-back { color:var(--ink); font-size:var(--fs-md); text-decoration:underline; text-underline-offset:3px; }
@@ -691,6 +697,8 @@ function sessionPlan(a) {
 // ---- aba Terminal ----
 let terminals = [];
 let projectList = '';
+let opening = false;  // pedido de terminal novo ainda sem resposta
+const ending = new Map();  // terminal encerrado pelo x da aba -> ordem das abas na hora do clique
 let closing = null;  // terminal com o primeiro clique em Encerrar
 let view = null;  // terminal desenhado na página: {name, term, socket, observer, timer, say}
 const locked = () => latest?.wsl && latest.control === false;  // no Windows, fora do ícone: o painel não libera terminal nem navegador
@@ -698,6 +706,9 @@ const terminalHash = name => '#terminal/' + encodeURIComponent(name);
 const terminalAgent = name => (latest?.agents || []).find(a => a.terminal === name && !a.parent);
 const terminalLabel = name => terminals.find(t => t.name === name)?.label || name;  // primeiro pedido ou o nome que você deu
 const terminalButtons = name => `<button type="button" data-rename="${esc(name)}">Renomear</button><button type="button" data-window="${esc(name)}">Abrir janela</button><button type="button" data-end="${esc(name)}">${closing === name ? 'Confirmar: encerrar' : 'Encerrar'}</button>`;
+// Na janela de um terminal só, que não tem abas: o primeiro clique troca o x pelo pedido de confirmação.
+const endButton = name => closing === name ? `<button type="button" data-end="${esc(name)}">Confirmar: encerrar</button>`
+    : `<button type="button" class="end-x" data-end="${esc(name)}" title="Encerrar terminal" aria-label="Encerrar terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
 function setHtml(id, html) {  // só mexe quando muda, para a coleta de 5 s não tirar o foco de um botão
     const box = document.getElementById(id);
     if (box.shown === html) return false;
@@ -710,9 +721,10 @@ function terminalTabs(current) {
     const open = terminals.some(t => t.name === current) ? terminals : [...terminals, {name:current}];  // recém-aberto ou já encerrado
     const tab = t => {
         const label = t.label || t.name, kind = terminalAgent(t.name)?.kind || t.agent || '';
-        return `<a class="agent-${esc(kind.toLowerCase())}" href="${terminalHash(t.name)}" title="${esc([label, kind, t.dir].filter(Boolean).join(' · '))}"${t.name === current ? ' aria-current="page"' : ''}><span class="dot" aria-hidden="true"></span><span class="label">${esc(label)}</span></a>`;
+        return `<span class="tab"><a class="agent-${esc(kind.toLowerCase())}" href="${terminalHash(t.name)}" title="${esc([label, kind, t.dir].filter(Boolean).join(' · '))}"${t.name === current ? ' aria-current="page"' : ''}><span class="dot" aria-hidden="true"></span><span class="label">${esc(label)}</span></a><button type="button" class="tab-x" data-end-now="${esc(t.name)}" title="Encerrar terminal" aria-label="Encerrar ${esc(label)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>`;
     };
-    return `<div class="term-tabs" role="navigation" aria-label="Terminais abertos">${open.map(tab).join('')}</div>`;
+    const more = `<button type="button" class="more-x" data-more="${esc(current)}" title="Novo terminal igual a este" aria-label="Novo terminal igual a este"${opening ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
+    return `<div class="tab-row"><div class="term-tabs" role="navigation" aria-label="Terminais abertos">${open.map(tab).join('')}</div>${more}</div>`;
 }
 function renderTerminals() {
     const row = t => {
@@ -722,7 +734,7 @@ function renderTerminals() {
         return `<article class="card agent-${esc(kind.toLowerCase())}"><div class="top"><span class="kind"><span class="dot" aria-hidden="true"></span>${esc(kind)}</span><span class="note">${esc(t.dir || t.title)}</span>${agent ? `<span class="badge">${LABEL[activity(agent)] || ''}</span>` : ''}</div><h2 class="task-title">${esc(t.label || t.name)}</h2>${last && last !== t.label ? `<p class="note">Último pedido: ${esc(last)}</p>` : ''}<p class="note">Aberto em ${at(t.created_at)}${t.attached ? ` · ${t.attached} ${t.attached === 1 ? 'tela ligada' : 'telas ligadas'}` : ''}</p><div class="plan-buttons"><a class="enter" href="${terminalHash(t.name)}">Entrar em ${esc(t.name)}</a>${terminalButtons(t.name)}</div></article>`;
     };
     setHtml('terminal-list', `<p class="section">Terminais abertos · ${terminals.length}</p>` + (terminals.map(row).join('') || '<div class="empty">Nenhum terminal aberto pelo painel. Abra um aqui em cima ou digite <code>dev</code> num terminal.</div>'));
-    if (view && setHtml('terminal-bar', `<a href="#terminal">← Terminais</a><button type="button" class="beside" data-beside="" data-web-name="${esc(view.name)}">Navegador</button>${terminalTabs(view.name)}<span class="note" role="status">${esc(view.status)}</span><span class="buttons">${terminalButtons(view.name)}</span>`)) document.querySelector('.term-tabs [aria-current]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+    if (view && setHtml('terminal-bar', `<a href="#terminal">← Terminais</a>${inWindow ? `<button type="button" class="beside" data-beside="" data-web-name="${esc(view.name)}">Navegador</button>` : ''}${terminalTabs(view.name)}<span class="note" role="status">${esc(view.status)}</span>${inWindow ? `<span class="buttons">${endButton(view.name)}</span>` : ''}`)) document.querySelector('.term-tabs [aria-current]')?.scrollIntoView({block:'nearest', inline:'nearest'});
     const options = (latest?.projects || []).map(path => `<option value="${esc(path)}"></option>`).join('');
     if (options !== projectList) { projectList = options; document.getElementById('terminal-dirs').innerHTML = options; }
 }
@@ -731,6 +743,8 @@ function setOpening(on) {
     const button = document.getElementById('terminal-submit');
     button.disabled = on;
     button.textContent = on ? 'Abrindo…' : 'Abrir';
+    opening = on;
+    renderTerminals();
 }
 function openTerminal(request) {
     if (socket?.readyState !== 1) { terminalError('Sem conexão com o painel. Tente de novo em alguns segundos.'); return; }
@@ -740,13 +754,18 @@ function openTerminal(request) {
 }
 function terminalResult(result) {
     if (result.type === 'terminal_open') setOpening(false);
+    const order = result.type === 'terminal_close' && ending.get(result.name) || [];
+    if (result.type === 'terminal_close') { if (result.name) ending.delete(result.name); else ending.clear(); }  // a recusa vem sem o nome
     if (result.type === 'terminal_print') { view?.say(result.error || ''); return; }  // o aviso fica no terminal, sem sair dele
     if (inWindow && result.type === 'terminal_close' && !result.error) { globalThis.close(); return; }
     if (result.error) {
         terminalError(result.error);
         if (location.hash !== '#terminal') location.hash = '#terminal';  // o aviso mora na lista
     } else if (result.type === 'terminal_open') location.hash = terminalHash(result.name);
-    else if (result.type === 'terminal_close' && view?.name === result.name) location.hash = '#terminal';
+    else if (result.type === 'terminal_close' && view?.name === result.name) {  // vai para a aba da direita, senão a da esquerda, senão a lista
+        const at = order.indexOf(result.name), next = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()].find(n => !ending.has(n) && terminals.some(t => t.name === n));
+        location.hash = next ? terminalHash(next) : '#terminal';
+    }
 }
 function leaveTerminal() {
     if (!view) return;
@@ -947,7 +966,7 @@ function connect() {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     socket = new WebSocket(protocol + '//' + location.host + '/ws');
     socket.onmessage = event => { try { receive(JSON.parse(event.data)); } catch { document.getElementById('updated').textContent = 'não foi possível exibir a atualização'; } };
-    socket.onclose = () => { setOpening(false); document.getElementById('updated').className = 'updated error'; document.getElementById('updated').textContent = 'conexão perdida; reconectando…'; setTimeout(connect, 2000); };
+    socket.onclose = () => { setOpening(false); ending.clear(); document.getElementById('updated').className = 'updated error'; document.getElementById('updated').textContent = 'conexão perdida; reconectando…'; setTimeout(connect, 2000); };
     socket.onerror = () => socket.close();
 }
 document.addEventListener('input', e => { const id = e.target.dataset?.comment; if (id) drafts[id] = e.target.value; });
@@ -1047,6 +1066,23 @@ document.addEventListener('click', e => {
     if (rename) {
         const label = prompt('Nome deste terminal (vazio volta ao primeiro pedido):', terminalLabel(rename));
         if (label !== null) socket?.send(JSON.stringify({type:'terminal_rename', name:rename, label}));
+        return;
+    }
+    const endNow = e.target.closest('[data-end-now]')?.dataset.endNow;
+    if (endNow) {
+        if (socket?.readyState !== 1) { view?.say('sem conexão com o painel'); return; }
+        if (ending.has(endNow)) return;  // clique duplo
+        ending.set(endNow, terminals.map(t => t.name));
+        socket.send(JSON.stringify({type:'terminal_close', name:endNow}));
+        view?.term.focus();
+        return;
+    }
+    const more = e.target.closest('[data-more]')?.dataset.more;
+    if (more) {  // o servidor lê a pasta, o agente e a permissão do próprio terminal
+        if (socket?.readyState !== 1) { view?.say('sem conexão com o painel'); return; }
+        terminalError('');
+        setOpening(true);
+        socket.send(JSON.stringify({type:'terminal_open', like:more}));
         return;
     }
     const windowButton = e.target.closest('[data-window]');
@@ -1328,7 +1364,7 @@ document.addEventListener('paste', e => {
 // Divisões, como no VS Code. Cada uma é o próprio painel num iframe (/?divisao=1#testes): os módulos já se guiam pelo endereço.
 // O arranjo é uma árvore: {id, hash} na ponta; {dir:'row'|'col', at, a, b} divide, com `at` de 0 a 1.
 const inPane = location.search === '?divisao=1' && parent !== globalThis;
-const inWindow = location.search === '?janela=1';  // a janela de um terminal só, no Windows
+const inWindow = location.search === '?janela=1';  // a janela de um terminal só, no Windows: sem as abas do topo, a barra dela leva ao Navegador
 const saveLayout = value => { if (!inWindow) save('layout', value); };  // ela não mexe no arranjo da principal
 const PANES_MAX = 4, PANE_MIN = 220, BAR = 6, NARROW = 900;
 const leaves = node => !node ? [] : node.id ? [node] : [...leaves(node.a), ...leaves(node.b)];

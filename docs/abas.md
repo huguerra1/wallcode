@@ -98,11 +98,13 @@ Para o seu agente mandar passos, veja [o formato do passo](instalacao.md#o-forma
 Escolha a pasta e o agente e clique em **Abrir**. A sessão inteira aparece na página, com cores, menus, mouse e teclado.
 
 - **Abas:** os outros terminais ficam em cima do atual. Um clique troca, sem voltar para a lista.
+- **+**, ao lado das abas: abre outro terminal com a pasta, o agente e a permissão do que está aberto.
 - **Sair da página não encerra a sessão.** Ela também sobrevive ao reinício do Wallcode.
-- **Título:** é o primeiro pedido da sessão. **Renomear** troca; deixar vazio volta ao original.
-- **Abrir janela:** mostra a mesma sessão numa janela só dela.
+- **Título:** é o primeiro pedido da sessão. **Renomear**, na lista de terminais, troca; deixar vazio volta ao original.
+- **Abrir janela**, também na lista: mostra a mesma sessão numa janela só dela.
 - **Copiar de dentro do agente** também chega à sua área de transferência.
-- **Encerrar:** pede um segundo clique, porque o primeiro às vezes é raiva.
+- **×**, em cada aba: encerra aquele terminal na hora, sem confirmar. A conversa do Claude e do Codex continua no Histórico.
+- **Encerrar**, na lista: pede um segundo clique, porque o primeiro às vezes é raiva.
 - **Retomar no painel**, no Histórico, reabre uma conversa do Claude ou do Codex.
 - **`dev`**, digitado em qualquer terminal, abre uma sessão que a página também controla.
 
