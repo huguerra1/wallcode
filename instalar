@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Configura o Wallcode nesta máquina: ambiente Python, serviço e ícone. Descobre sozinho se é Linux ou Windows com WSL.
+# Pode rodar de novo quando quiser, por exemplo depois de mudar a pasta de lugar.
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+panel=http://127.0.0.1:8787
+python=$here/.venv/bin/python
+units=$HOME/.config/systemd/user
+apps=$HOME/.local/share/applications
+
+fail() {
+    printf '%s\n' "$@" >&2
+    exit 1
+}
+has() { command -v "$1" >/dev/null 2>&1; }
+
+# A mesma pergunta que o wsl.py faz quando o painel liga
+if uname -r | grep -qi microsoft; then system=windows; else system=linux; fi
+[ "$(id -u)" != 0 ] || fail 'Rode com o seu usuário, sem sudo: o painel é só seu.'
+[[ $here =~ ^[A-Za-z0-9/._-]+$ ]] || fail "O caminho $here tem espaço, acento ou símbolo, e o serviço não aceita. Mude a pasta de lugar."
+has python3 || fail 'Falta o Python 3.10 ou mais novo.'
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || fail 'O Wallcode precisa do Python 3.10 ou mais novo.'
+if ! systemctl --user show-environment >/dev/null 2>&1; then
+    [ "$system" = linux ] || fail 'O systemd não está ligado no WSL. Ponha systemd=true embaixo de [boot] em /etc/wsl.conf e rode, no Windows: wsl --shutdown'
+    fail 'O systemd do seu usuário não respondeu. Sem ele, abra o painel na mão: .venv/bin/python painel.py'
+fi
+[ "$system" = linux ] && echo 'Sistema: Linux' || echo 'Sistema: Windows, com o painel no WSL'
+
+# 1. Python
+if ! "$python" -m pip --version >/dev/null 2>&1; then
+    python3 -m venv "$here/.venv" || fail 'Não deu para criar o .venv. No Ubuntu e no Debian: sudo apt install python3-venv'
+fi
+"$python" -m pip install -q --disable-pip-version-check -r "$here/requirements.txt" || fail 'Não deu para instalar as bibliotecas do requirements.txt.'
+echo 'Python: pronto'
+
+# 2. Serviço, com a pasta em que o Wallcode está de verdade
+mkdir -p "$units"
+folder=$here
+[[ $here != "$HOME"/* ]] || folder=%h${here#"$HOME"}
+service=$(sed "s#%h/tools/wallcode#$folder#g" "$here/wallcode.service")
+if [ -e "$units/wallcode.service" ] && [ "$(cat "$units/wallcode.service")" != "$service" ]; then
+    cp "$units/wallcode.service" "$units/wallcode.service.anterior"
+    echo "Serviço: o antigo era diferente e ficou em $units/wallcode.service.anterior"
+fi
+printf '%s\n' "$service" > "$units/wallcode.service"
+systemctl --user daemon-reload
+systemctl --user enable --quiet wallcode
+systemctl --user restart wallcode  # os terminais abertos continuam: eles não são do serviço
+"$python" - "$panel" <<'PY' || fail 'O painel não respondeu. Veja o motivo: systemctl --user status wallcode'
+import sys, time, urllib.request
+for _ in range(40):
+    try:
+        urllib.request.urlopen(sys.argv[1], timeout=2).close()
+        sys.exit(0)
+    except OSError:
+        time.sleep(.5)
+sys.exit(1)
+PY
+echo 'Serviço: ligado, e abre junto com o login'
+
+# 3. Ícone
+if [ "$system" = windows ]; then
+    "$here/windows/instalar"
+elif [ -e "$apps/wallcode.desktop" ]; then
+    echo "Ícone: já existe e ficou como estava ($apps/wallcode.desktop)"
+else
+    open="xdg-open $panel"
+    for browser in google-chrome google-chrome-stable chromium chromium-browser; do
+        if has "$browser"; then open="$browser --app=$panel"; break; fi
+    done
+    mkdir -p "$apps"
+    printf '%s\n' '[Desktop Entry]' Type=Application Name=Wallcode 'Comment=Seus agentes de código numa parede só' "Exec=$open" \
+        Icon=utilities-system-monitor Terminal=false 'Categories=Development;' > "$apps/wallcode.desktop"
+    echo 'Ícone: criado no menu de aplicativos'
+fi
+
+# 4. O que é opcional: só avisa
+[ "$system" = windows ] || has notify-send || echo 'Opcional: sem o notify-send não há avisos na tela (pacote libnotify-bin no Ubuntu e no Debian)'
+has tmux && [ -x "$HOME/.local/bin/devtator" ] || echo 'Opcional: a aba Terminal precisa do tmux e do devtator (passo 5 de docs/instalacao.md)'
+[ -x /usr/bin/google-chrome ] || echo 'Opcional: a aba Navegador precisa do Google Chrome para Linux (passo 6 de docs/instalacao.md)'
+echo "Pronto: $panel. Para aprovar planos e testes pela página, ligue os agentes: passos 3 e 4 de docs/instalacao.md"

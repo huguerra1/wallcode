@@ -1,5 +1,29 @@
 # Instalação
 
+## Rápido, em qualquer sistema
+
+```bash
+git clone https://github.com/huguerra1/wallcode.git ~/tools/wallcode
+cd ~/tools/wallcode
+./instalar
+```
+
+O mesmo comando serve para Linux e Windows (no Windows, dentro do WSL 2). Ele descobre onde está e faz os passos 1 e 2 e o ícone:
+
+| | Linux | Windows com WSL 2 |
+| --- | --- | --- |
+| Serviço | systemd do seu usuário | systemd do seu usuário, dentro do WSL |
+| Ícone | Menu de aplicativos | Área de Trabalho e menu Iniciar do Windows |
+| Janela | Navegador do Linux | Chrome ou Edge do Windows |
+| Avisos | `notify-send` | A própria página |
+
+- Funciona em qualquer pasta sem espaço nem acento no caminho. Mudou de lugar? Rode de novo.
+- Se o serviço que já existia for diferente, ele guarda uma cópia em `wallcode.service.anterior`. No Linux, um ícone que já existe fica
+  como está.
+- No fim, diz o que falta para as partes opcionais. Ele não mexe na configuração dos seus agentes: isso são os passos 3 e 4.
+
+## Passo a passo
+
 Só o passo 1 é obrigatório. Os outros ligam uma parte cada, e dá para parar quando estiver bom.
 
 | Passo | Liga | Precisa de |
@@ -203,7 +227,7 @@ Windows depois de alguns minutos quase sem usar CPU.
 
 ## Atalho na área de trabalho
 
-No Linux, crie `~/.local/share/applications/wallcode.desktop`:
+No Linux, o `instalar` cria. Para fazer à mão, crie `~/.local/share/applications/wallcode.desktop`:
 
 ```ini
 [Desktop Entry]

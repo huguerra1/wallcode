@@ -95,6 +95,7 @@ O xterm.js, que desenha o terminal, com versão fixa e a licença dele.
 | `dev` | Comando que abre o devtator no mesmo tmux do Wallcode |
 | `tmux.conf` | Configuração desse tmux, sem afetar os seus outros |
 | `wallcode.service` | Serviço do systemd |
+| `instalar` | Configura Linux ou WSL: ambiente Python, serviço e ícone |
 | `windows/instalar` | Cria o ícone do Windows, na Área de Trabalho e no menu Iniciar |
 | `windows/abrir` | O que o ícone executa: abre o Chrome do Windows e segura o WSL ligado enquanto houver página ou terminal |
 | `extras/devtator-wallcode.patch` | O que o devtator precisa para abrir direto numa pasta |
@@ -108,6 +109,7 @@ O xterm.js, que desenha o terminal, com versão fixa e a licença dele.
 | `test_websocket.py` | Conexão com a página |
 | `test_plan.py`, `test_steps.py`, `test_doc.py` | Planos, passos e documentos |
 | `test_terminal.py`, `test_navegador.py`, `test_fundos.py` | Terminal, navegador e papéis de parede |
+| `test_instalar.py` | O `instalar` nos dois sistemas, sem tocar no serviço nem no ícone de verdade |
 | `test_wsl.py` | O acesso pelo Windows, os avisos, o print colado e o ícone |
 | `test_client.cjs` | O JavaScript da página, sem navegador |
 | `test_browser.py` | A interface no Chrome, com dados falsos |

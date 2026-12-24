@@ -12,7 +12,7 @@ Kiro rodando na máquina, com status, delegações, limites dos planos e histór
 
 - `.venv/bin/python painel.py` — sobe o painel
 - `.venv/bin/python painel.py --once` — estado em JSON
-- `.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl` — testes (sem `-I`)
+- `.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl test_instalar` — testes (sem `-I`)
 - `node test_client.cjs` — testes da página
 - `systemctl --user restart wallcode` — recarrega o serviço depois de mudar o código
 
@@ -36,6 +36,9 @@ Antes de dar uma tarefa como pronta: os testes Python e o `test_client.cjs` prec
   histórico e a memória do Claude do Windows vêm da pasta de usuário de lá (`wsl.home()`), marcados com `windows`: o `pid` deles não é do
   Linux, então nunca passa por `terminal.owners`. `windows/abrir` é o
   que o ícone executa e o que segura o WSL ligado; `windows/instalar` cria o ícone. No Linux (`wsl.ON` falso), nada disso vale.
+- `instalar` — configura a máquina: ambiente Python, serviço com a pasta de verdade e ícone. É o mesmo comando no Linux e no Windows,
+  e faz a mesma pergunta que `wsl.ON`. O código é um só para os dois: o que muda de um para o outro fica atrás de `wsl.ON`, nunca em
+  arquivo trocado ou branch separada.
 - Aviso novo passa por `announce()`: `notify-send` no Linux, `Notification` da página no Windows.
 - Divisões: cada uma é o próprio `index.html` num iframe (`/?divisao=1#testes`). A página de cima guarda o arranjo (`layout`) e fala
   com as outras por `window.painel`. Não mova um iframe de lugar no DOM: isso o recarrega.

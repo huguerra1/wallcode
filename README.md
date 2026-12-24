@@ -47,16 +47,16 @@ Precisa de Linux ou Windows com WSL 2, Python 3.10 ou mais novo e pelo menos um 
 ```bash
 git clone https://github.com/huguerra1/wallcode.git ~/tools/wallcode
 cd ~/tools/wallcode
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python painel.py
+./instalar
 ```
+
+O `instalar` descobre se é Linux ou Windows com WSL e configura a parte certa: ambiente Python, serviço que abre com o login e ícone.
 
 No Ubuntu e no Debian, se o `venv` reclamar, rode antes `sudo apt install python3-venv`.
 
 Abra **http://127.0.0.1:8787**. As sessões que já estavam abertas aparecem sozinhas.
 
-No Windows, rode isso dentro do WSL e depois [crie o ícone](docs/instalacao.md#7-windows): a janela é do Chrome do próprio Windows.
+No Windows, rode isso dentro do WSL e abra sempre [pelo ícone](docs/instalacao.md#7-windows): a janela é do Chrome do próprio Windows.
 
 Isso liga o acompanhamento. Aprovações, testes guiados e terminal precisam de mais alguns passos, em
 [Instalação completa](docs/instalacao.md).
@@ -128,7 +128,7 @@ Infelizmente não. Mas agora você vê na hora.
 ## 🧪 Testes
 
 ```bash
-.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl
+.venv/bin/python -m unittest test_painel test_dashboard test_websocket test_plan test_steps test_terminal test_navegador test_fundos test_doc test_wsl test_instalar
 node test_client.cjs
 .venv/bin/python test_browser.py
 ```
